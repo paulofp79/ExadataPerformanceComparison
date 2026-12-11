@@ -54,3 +54,54 @@ def cell_models(confvals: list[str | None]) -> str | None:
 def xplan_ok(lines: list[str]) -> bool:
     text = "\n".join(lines).lower()
     return bool(lines) and "no select privilege" not in text and "cannot fetch plan" not in text
+
+
+# ---------------------------------------------------------------------------------------------------
+# Measured iterations. Everything below runs in the measuring session itself, so V$SQL and the plan come
+# from the same instance that ran the query (RAC-safe without GV$ views).
+# ---------------------------------------------------------------------------------------------------
+
+# One statement, one round trip: this session's statistics, time model and non-idle wait events.
+# 'SQL*Net message from client' is idle but kept: it is the fetch round-trip time the client sees.
+SNAPSHOT = """
+SELECT 'stat' AS kind, n.name AS name, m.value AS value
+  FROM v$mystat m JOIN v$statname n ON n.statistic# = m.statistic#
+ WHERE m.value <> 0
+UNION ALL
+SELECT 'time', t.stat_name, t.value
+  FROM v$sess_time_model t
+ WHERE t.sid = SYS_CONTEXT('USERENV', 'SID') AND t.value <> 0
+UNION ALL
+SELECT 'event_waits', e.event, e.total_waits
+  FROM v$session_event e
+ WHERE e.sid = SYS_CONTEXT('USERENV', 'SID')
+   AND (e.wait_class <> 'Idle' OR e.event = 'SQL*Net message from client')
+UNION ALL
+SELECT 'event_us', e.event, e.time_waited_micro
+  FROM v$session_event e
+ WHERE e.sid = SYS_CONTEXT('USERENV', 'SID')
+   AND (e.wait_class <> 'Idle' OR e.event = 'SQL*Net message from client')"""
+
+CALIBRATION_SNAPSHOTS = 4     # 3 deltas; their median is what one snapshot costs
+
+SQLIO_COLUMNS = ("physical_read_bytes", "physical_read_requests", "io_cell_offload_eligible_bytes",
+                 "io_interconnect_bytes", "io_cell_uncompressed_bytes", "io_cell_offload_returned_bytes",
+                 "buffer_gets", "disk_reads", "cpu_time", "elapsed_time", "user_io_wait_time", "executions")
+
+# The tagged cursor. The tag is unique per iteration, so there is one parent cursor; take its newest child.
+CURSOR = f"""
+SELECT * FROM (
+  SELECT sql_id, child_number, plan_hash_value, {", ".join(SQLIO_COLUMNS)}
+    FROM v$sql
+   WHERE sql_text LIKE :tag   -- '/* EXACMP:<run>:<iter> */%' : prefix match, so :1:3 never matches :1:30
+   ORDER BY last_active_time DESC
+) WHERE ROWNUM = 1"""
+
+PLAN = "SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY_CURSOR(:sql_id, :child, :fmt))"
+
+FLUSH_BUFFER_CACHE = "ALTER SYSTEM FLUSH BUFFER_CACHE"
+
+
+def plan_format(statistics_level: str | None, gather_stats: bool) -> str:
+    """ALLSTATS LAST has actual rows only when row-source statistics were collected."""
+    return "ALLSTATS LAST" if gather_stats or (statistics_level or "").upper() == "ALL" else "TYPICAL"

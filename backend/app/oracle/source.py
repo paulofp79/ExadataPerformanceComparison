@@ -66,4 +66,57 @@ class Source(Protocol):
 
     def probe(self) -> TargetInfo: ...
 
+    def run_iteration(self, spec: "IterationSpec") -> "IterationRaw": ...
+
+    def cancel(self) -> None: ...
+
     def close(self) -> None: ...
+
+
+# ---------------------------------------------------------------------------------------------------
+# Measured iterations (milestone 2)
+# ---------------------------------------------------------------------------------------------------
+class Bind(BaseModel):
+    name: str = Field(min_length=1, max_length=30, pattern=r"^[A-Za-z][A-Za-z0-9_$#]*$")
+    type: Literal["string", "number"] = "string"
+    value: str | None = Field(default=None, max_length=4000)
+
+    def python_value(self):
+        if self.value is None or self.value == "":
+            return None
+        if self.type == "number":
+            v = float(self.value)
+            return int(v) if v.is_integer() and "." not in self.value else v
+        return self.value
+
+
+class IterationSpec(BaseModel):
+    """One measured execution in one fresh session."""
+    run_id: int
+    seq: int
+    sql: str                      # the user's SQL, untagged
+    binds: list[Bind] = []
+    alter_session: list[str] = []
+    count_only: bool = False      # wrap in SELECT COUNT(*) instead of fetching every row
+    arraysize: int = 500
+    flush_cache: bool = False
+    gather_stats: bool = False    # add the GATHER_PLAN_STATISTICS hint
+
+
+class CursorInfo(BaseModel):
+    sql_id: str | None = None
+    child_number: int | None = None
+    plan_hash_value: int | None = None
+    sqlio: dict[str, float] = {}  # the V$SQL I/O columns (cumulative for this cursor; one execution here)
+
+
+class IterationRaw(BaseModel):
+    """What a source returns for one iteration. The engine turns it into deltas (engine/stats.py)."""
+    elapsed_ms: float
+    rows: int
+    calibration: list[dict[str, dict[str, float]]]   # >= 2 back-to-back snapshots; the last is 'before'
+    after: dict[str, dict[str, float]]
+    cursor: CursorInfo
+    plan_format: str | None = None
+    plan_text: str | None = None
+    notes: list[str] = []

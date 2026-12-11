@@ -13,9 +13,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
-from .api import connections, status
+from .api import connections, runs, status
 from .config import FRONTEND_DIST, Settings, load_settings
 from .db import Database
+from .engine.events import EventHub
+from .engine.runner import RunManager
 from .engine.targets import SourceFactory, TargetRegistry, oracle_factory
 from .oracle.source import SourceError
 from .redact import REDACTOR
@@ -31,12 +33,19 @@ def create_app(settings: Settings | None = None, source_factory: SourceFactory =
     async def lifespan(app: FastAPI):
         db = Database(settings.db_path)
         app.state.db = db
+        app.state.hub = EventHub(db)
+        app.state.runs = RunManager(db, app.state.targets, app.state.hub)
+        if (n := db.interrupt_running()):
+            log.warning("%d run(s) were left running by a previous process: marked interrupted", n)
         if settings.demo and not app.state.targets.ready:
             app.state.targets.load_demo()
         log.info("ExaCompare %s, data %s", __version__, settings.db_path)
         if on_ready:
             on_ready(app)
         yield
+        if app.state.runs.active is not None:
+            app.state.runs.cancel(app.state.runs.active)
+            app.state.runs.wait(10)
         app.state.targets.disconnect()
         db.close()
 
@@ -74,6 +83,7 @@ def create_app(settings: Settings | None = None, source_factory: SourceFactory =
 
     app.include_router(status.router)
     app.include_router(connections.router)
+    app.include_router(runs.router)
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str):

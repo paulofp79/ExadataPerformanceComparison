@@ -42,6 +42,7 @@ def test_connection(target: str, params: ConnectParams, request: Request):
 @router.post("/connections/{target}")
 def connect(target: str, params: ConnectParams, request: Request):
     t = _target(target)
+    _stop_active_run(request)
     p = _clean(params)
     info = request.app.state.targets.connect(t, p)
     request.app.state.db.save_connection(target=t, label=p.label, dsn=p.dsn, username=p.user, sysdba=p.sysdba,
@@ -49,20 +50,32 @@ def connect(target: str, params: ConnectParams, request: Request):
     return _info_json(info)
 
 
+def _stop_active_run(request: Request) -> None:
+    """Disconnecting under a running test would break it: cancel it first."""
+    runs = request.app.state.runs
+    if runs.active is not None:
+        runs.cancel(runs.active)
+        runs.wait(15)
+
+
 @router.delete("/connections/{target}", status_code=204)
 def disconnect_one(target: str, request: Request):
-    request.app.state.targets.disconnect(_target(target))
+    t = _target(target)
+    _stop_active_run(request)
+    request.app.state.targets.disconnect(t)
     return Response(status_code=204)
 
 
 @router.delete("/connections", status_code=204)
 def disconnect_all(request: Request):
+    _stop_active_run(request)
     request.app.state.targets.disconnect()
     return Response(status_code=204)
 
 
 @router.post("/demo")
 def open_demo(request: Request):
+    _stop_active_run(request)
     infos = request.app.state.targets.load_demo()
     return {"targets": {i.target: _info_json(i) for i in infos}}
 

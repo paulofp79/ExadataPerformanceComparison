@@ -71,7 +71,7 @@ class TargetRegistry:
         with self._lock:
             self._close_all_locked()
             for t in TARGETS:
-                src = DemoSource(t)
+                src = DemoSource(t, sleep_scale=self.settings.demo_delay)
                 self._sources[t], self._info[t] = src, src.probe()
             infos = [self._info[t] for t in TARGETS]
         for i in infos:

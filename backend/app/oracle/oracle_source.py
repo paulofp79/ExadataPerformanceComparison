@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from contextlib import contextmanager
 from typing import Any, Iterator
 
 import oracledb
 
+from ..engine import sqltext
 from . import sql as Q
-from .source import ACCESS_CHECKS, ConnectParams, SourceError, Target, TargetInfo
+from .source import (ACCESS_CHECKS, ConnectParams, CursorInfo, IterationRaw, IterationSpec, SourceError, Target,
+                     TargetInfo)
 
 log = logging.getLogger("exacompare.oracle")
 
@@ -41,6 +44,15 @@ def error_code(exc: BaseException) -> str:
     return getattr(arg, "full_code", "") or ""
 
 
+def _snapshot(cur) -> dict[str, dict[str, float]]:
+    """One SNAPSHOT round trip -> {kind: {name: value}}."""
+    cur.execute(Q.SNAPSHOT)
+    snap: dict[str, dict[str, float]] = {"stat": {}, "time": {}, "event_waits": {}, "event_us": {}}
+    for kind, name, value in cur:
+        snap[kind][name] = float(value)
+    return snap
+
+
 class OracleSource:
     mode = "oracle"
 
@@ -61,6 +73,8 @@ class OracleSource:
         if thick:
             init_thick(lib_dir)
         self.version = "?"
+        self.statistics_level: str | None = None
+        self._current = None
         self._pool = None
         if connect:
             try:
@@ -147,7 +161,75 @@ class OracleSource:
             statistics_level=(stl[0]["value"] if stl else None), access=access,
         )
         info.warnings = warnings_for(info)
+        self.statistics_level = info.statistics_level
         return info
+
+    # ------------------------------------------------------------------ measured iterations
+    def run_iteration(self, spec: IterationSpec) -> IterationRaw:
+        """Fresh standalone session -> ALTER SESSIONs -> optional flush -> calibration snapshots -> query ->
+        snapshot -> V$SQL + DISPLAY_CURSOR, all in that one session. Then the session is closed."""
+        sql = sqltext.prepare(spec.sql, spec.run_id, spec.seq, count_only=spec.count_only,
+                              gather_stats=spec.gather_stats)
+        binds = {b.name: b.python_value() for b in spec.binds}
+        notes: list[str] = []
+        try:
+            conn = oracledb.connect(**self._params)
+        except OSError as exc:
+            raise SourceError(f"Cannot reach {self.dsn}: {exc.strerror or exc}") from exc
+        self._current = conn
+        try:
+            conn.module, conn.action = "ExaCompare", f"run {spec.run_id} iter {spec.seq}"[:32]
+            conn.client_info = f"ExaCompare {self.target.upper()}"
+            conn.call_timeout = self._call_timeout
+            with conn.cursor() as cur:
+                for stmt in spec.alter_session:
+                    cur.execute(stmt)
+                if spec.flush_cache:
+                    cur.execute(Q.FLUSH_BUFFER_CACHE)
+                    notes.append("buffer cache flushed on this instance")
+                calib = [_snapshot(cur) for _ in range(Q.CALIBRATION_SNAPSHOTS)]
+                cur.arraysize = cur.prefetchrows = spec.arraysize
+                t0 = time.perf_counter()
+                cur.execute(sql, binds)
+                rows = 0
+                while batch := cur.fetchmany(spec.arraysize):
+                    rows = int(batch[0][0] or 0) if spec.count_only else rows + len(batch)
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                after = _snapshot(cur)
+                cursor = CursorInfo()
+                cur.execute(Q.CURSOR, {"tag": f"/* {sqltext.tag(spec.run_id, spec.seq)} */%"})
+                cols = [d[0].lower() for d in cur.description]
+                row = cur.fetchone()
+                plan_text = fmt = None
+                if row is None:
+                    notes.append("cursor not found in V$SQL (aged out, or no access)")
+                else:
+                    r = dict(zip(cols, row))
+                    cursor = CursorInfo(sql_id=r["sql_id"], child_number=r["child_number"],
+                                        plan_hash_value=r["plan_hash_value"],
+                                        sqlio={c: float(r[c] or 0) for c in Q.SQLIO_COLUMNS})
+                    fmt = Q.plan_format(self.statistics_level, spec.gather_stats)
+                    try:
+                        cur.execute(Q.PLAN, {"sql_id": cursor.sql_id, "child": cursor.child_number, "fmt": fmt})
+                        plan_text = "\n".join((x[0] or "") for x in cur)
+                    except oracledb.DatabaseError as exc:
+                        notes.append(f"no plan: {str(exc).splitlines()[0]}")
+            return IterationRaw(elapsed_ms=elapsed_ms, rows=rows, calibration=calib, after=after, cursor=cursor,
+                                plan_format=fmt, plan_text=plan_text, notes=notes)
+        finally:
+            self._current = None
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def cancel(self) -> None:
+        conn = getattr(self, "_current", None)
+        if conn is not None:
+            try:
+                conn.cancel()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def warnings_for(info: TargetInfo) -> list[str]:

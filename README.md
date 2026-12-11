@@ -5,13 +5,13 @@ and one with **hard disks (HD)**, and see exactly where the time goes on each: s
 wait events, smart scan and offload, flash cache, storage indexes, single-block and multiblock read latency, and
 the execution plans side by side.
 
-> **Status:** milestone 1 of 5. Connections, demo data, the login page and the run script work today. The pages
+> **Status:** milestones 1 and 2 of 5. Connections, demo data, the login page, the run script and measured test runs work today. The pages
 > marked *(coming)* below arrive in the next milestones.
 
 | Milestone | Delivers | State |
 |---|---|---|
 | M1 | Package, SQLite, CLI and `exacompare.sh`, demo source, connections and login page | done |
-| M2 | Run engine: fresh session per iteration, stat snapshots with calibration, live progress (SSE) | coming |
+| M2 | Run engine: fresh session per iteration, stat snapshots with calibration, live progress (SSE) | done |
 | M3 | Compare page: KPI tiles, charts, stat-delta table, plans, findings | coming |
 | M4 | Setup: DDL generator and loader on EF, HD or both | coming |
 | M5 | History, per-query trend, CSV/zip export, login + HTTPS for network access | coming |
@@ -22,7 +22,7 @@ the execution plans side by side.
 |---|---|
 | **Connect** | Two cards, EF and HD. **Test** shows the DB version, instance and host, RAC instance count, storage cell count, cell model and cell software version (`V$CELL`, `V$CELL_CONFIG`), `statistics_level`, and whether the user can read `V$MYSTAT`, `V$STATNAME`, `V$SESSTAT`, `V$SESS_TIME_MODEL`, `V$SESSION_EVENT`, `V$SQL` and `DBMS_XPLAN.DISPLAY_CURSOR`, and has `ALTER SYSTEM` for the cache flush. The header badge shows what is connected; **Disconnect** returns here without a restart. |
 | **Setup** *(coming)* | An editable DDL script for the test user, table and indexes: row count, row size, compression (none, OLTP, HCC QUERY/ARCHIVE LOW/HIGH), `CELL_FLASH_CACHE` (DEFAULT/KEEP/NONE), load parallelism and statistics. Runs on EF, HD or both with live progress, then shows segment size and blocks per side. |
-| **Run** *(coming)* | SQL with binds and pre-run `ALTER SESSION` statements; iterations alternating EF and HD, warm-ups to discard, fetch all rows or wrap in `count(*)`, arraysize, optional buffer cache flush. Each iteration appears as it finishes. |
+| **Run** | SQL with binds and pre-run `ALTER SESSION` statements; iterations alternating EF and HD (EF,HD then HD,EF), warm-up rounds to discard, fetch all rows or wrap in `count(*)`, arraysize, the `GATHER_PLAN_STATISTICS` hint, optional buffer cache flush. Each iteration appears as it finishes, with its elapsed time, rows, consistent gets, physical reads, offload-eligible bytes, SQL_ID and plan hash; the running median per side and the HD vs EF difference update live, and a warning shows when the plan hash values differ. One run at a time. |
 | **Compare** *(coming)* | KPI tiles and charts: elapsed time (median, min, max, spread) and % difference, CPU, consistent gets, physical reads, smart scan and offload efficiency, storage index savings, flash cache hit %, read latencies, time model and wait events. The full stat-delta table with a `LIKE '%name%'` filter and CSV export, both plans with a warning when the plan hash differs, and findings such as "HD is slower because of cell single block physical read latency, not more I/O". |
 | **History** *(coming)* | Every run with its parameters, stats and plans; filter, pick any two to compare, export CSV or zip, and a per-query trend chart. |
 
@@ -93,12 +93,17 @@ Create the test user on **both** systems with [`sql/grants.sql`](sql/grants.sql)
 
 None of these views need the Diagnostics or Tuning Pack.
 
-## How the measurement works *(M2)*
+## How the measurement works
 
-Each iteration runs in a **fresh session**. ExaCompare takes three snapshots back to back to measure what the
-snapshot query itself costs in that session, then a snapshot of `V$MYSTAT` + `V$STATNAME`, `V$SESS_TIME_MODEL` and
-`V$SESSION_EVENT`, runs your SQL (tagged `/* EXACMP:<run_id>:<iter> */`), and snapshots again. The delta minus the
-snapshot cost is what the query did. The tag finds the cursor in `V$SQL` for its I/O columns
+Each iteration runs in a **fresh session** (a new standalone connection, not from the pool), which runs your
+`ALTER SESSION` statements and, if asked, the buffer cache flush. ExaCompare then takes four snapshots back to back;
+the median of the three deltas is what the snapshot query itself costs in that session. The last of the four is the
+"before" snapshot. A snapshot is one statement over `V$MYSTAT` + `V$STATNAME`, `V$SESS_TIME_MODEL` and
+`V$SESSION_EVENT`, for this SID (non-idle events, plus `SQL*Net message from client` for fetch round trips). Your SQL then runs
+(tagged `/* EXACMP:<run_id>:<iter> */`) and every row is fetched with your arraysize, or only the count, and the
+elapsed time is measured around execute plus fetch. Then the "after" snapshot. The delta minus the snapshot cost is
+what the query did; counters never go below zero. Still in the same session (so RAC is no problem), the tag finds the
+cursor in `V$SQL` for its I/O columns
 (`physical_read_bytes`, `io_cell_offload_eligible_bytes`, `io_interconnect_bytes`, `io_cell_uncompressed_bytes`,
 `io_cell_offload_returned_bytes`) and `DBMS_XPLAN.DISPLAY_CURSOR(..., 'ALLSTATS LAST')` for the plan.
 
@@ -107,7 +112,8 @@ Limits:
   not all wait events.
 - Each iteration's tag is different, so each iteration hard-parses once; parse statistics are shown apart.
 - Plans have actual row counts only with `statistics_level = ALL` or the `GATHER_PLAN_STATISTICS` hint option.
-- A buffer cache flush affects the whole instance.
+- A buffer cache flush affects the whole instance, and only the instance the session runs on.
+- Warm-up rounds are stored and shown, but left out of every median and comparison.
 
 ## Development
 

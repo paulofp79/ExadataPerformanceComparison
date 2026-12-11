@@ -1,0 +1,32 @@
+{
+  "_comment": "One iteration: 4 calibration snapshots (each snapshot query costs 6 gets, 3 user calls, ~700us DB time; one noisy +1), then the query, then the after snapshot. Hand-written; expected output in stats_expected.json.",
+  "calibration": [
+    {"stat": {"consistent gets": 1000, "user calls": 10, "physical reads": 50, "CPU used by this session": 4},
+     "time": {"DB time": 10000, "DB CPU": 8000},
+     "event_waits": {"SQL*Net message from client": 5},
+     "event_us": {"SQL*Net message from client": 900}},
+    {"stat": {"consistent gets": 1006, "user calls": 13, "physical reads": 50, "CPU used by this session": 4},
+     "time": {"DB time": 10700, "DB CPU": 8500},
+     "event_waits": {"SQL*Net message from client": 7},
+     "event_us": {"SQL*Net message from client": 1020}},
+    {"stat": {"consistent gets": 1013, "user calls": 16, "physical reads": 50, "CPU used by this session": 5},
+     "time": {"DB time": 11400, "DB CPU": 9000},
+     "event_waits": {"SQL*Net message from client": 9},
+     "event_us": {"SQL*Net message from client": 1140}},
+    {"stat": {"consistent gets": 1019, "user calls": 19, "physical reads": 50, "CPU used by this session": 5},
+     "time": {"DB time": 12100, "DB CPU": 9500},
+     "event_waits": {"SQL*Net message from client": 11},
+     "event_us": {"SQL*Net message from client": 1260}}
+  ],
+  "after": {"stat": {"consistent gets": 51025, "user calls": 26, "physical reads": 48050, "CPU used by this session": 37,
+                     "cell physical IO bytes eligible for predicate offload": 409600000},
+            "time": {"DB time": 2912800, "DB CPU": 330000},
+            "event_waits": {"SQL*Net message from client": 15, "cell smart table scan": 412},
+            "event_us": {"SQL*Net message from client": 1800, "cell smart table scan": 2510000}},
+  "iterations_for_aggregate": [
+    {"stat": {"consistent gets": 50000}, "time": {"DB time": 2900000}},
+    {"stat": {"consistent gets": 50010}, "time": {"DB time": 3100000}},
+    {"stat": {"consistent gets": 49990}, "time": {"DB time": 2800000}},
+    {"stat": {}, "time": {"DB time": 3000000}}
+  ]
+}

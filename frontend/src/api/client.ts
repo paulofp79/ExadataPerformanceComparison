@@ -100,3 +100,94 @@ export const api = {
     request<{ connections: SavedConnection[] }>("GET", `/api/connections/saved${t ? `?target=${t}` : ""}`),
   deleteSaved: (id: number) => request<void>("DELETE", `/api/connections/saved/${id}`),
 };
+
+// ---- runs -----------------------------------------------------------------------------------
+export interface Bind {
+  name: string;
+  type: "string" | "number";
+  value: string;
+}
+
+export interface RunRequest {
+  sql: string;
+  binds: Bind[];
+  alter_session: string[];
+  iterations: number;
+  warmups: number;
+  count_only: boolean;
+  arraysize: number;
+  flush_cache: boolean;
+  gather_stats: boolean;
+  label: string | null;
+}
+
+export type RunStatus = "running" | "ok" | "failed" | "cancelled" | "interrupted";
+
+export interface Iteration {
+  id?: number;
+  seq: number;
+  target: Target;
+  warmup: boolean;
+  status: "running" | "ok" | "failed";
+  elapsed_ms: number | null;
+  rows: number | null;
+  sql_id: string | null;
+  plan_hash_value: number | null;
+  error: string | null;
+  stats?: Record<string, number>;
+  notes?: string[];
+}
+
+export interface Spread {
+  median: number;
+  min: number;
+  max: number;
+  mean: number;
+  n: number;
+  spread_pct: number;
+}
+
+export interface SideSummary {
+  iterations: number;
+  elapsed_ms: Spread | null;
+  plan_hash_values: number[];
+  values: Record<string, Record<string, Spread>>;
+}
+
+export interface Run {
+  id: number;
+  query_id: number;
+  created_at: string;
+  finished_at: string | null;
+  status: RunStatus;
+  label: string | null;
+  demo: boolean;
+  params: Omit<RunRequest, "sql" | "label">;
+  targets: Record<Target, TargetInfo>;
+  error: string | null;
+  sql_text: string;
+  sql_hash: string;
+}
+
+export interface RunDetail extends Run {
+  iterations: Iteration[];
+  summary: Record<Target, SideSummary>;
+}
+
+export interface Plan {
+  run_id: number;
+  target: Target;
+  plan_hash_value: number;
+  child_number: number | null;
+  format: string;
+  plan_text: string;
+}
+
+export const runsApi = {
+  start: (b: RunRequest) => request<{ id: number }>("POST", "/api/runs", b),
+  list: () => request<{ runs: Run[]; active: number | null }>("GET", "/api/runs"),
+  get: (id: number) => request<RunDetail>("GET", `/api/runs/${id}`),
+  cancel: (id: number) => request<{ cancelling: boolean }>("POST", `/api/runs/${id}/cancel`),
+  remove: (id: number) => request<void>("DELETE", `/api/runs/${id}`),
+  plans: (id: number) => request<{ plans: Plan[] }>("GET", `/api/runs/${id}/plans`),
+};

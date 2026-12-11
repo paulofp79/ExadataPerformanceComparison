@@ -22,3 +22,40 @@ export function splitLogin(user: string, dsn: string): { user: string; dsn: stri
   }
   return { user: user.trim(), dsn: d };
 }
+
+export function fmtMs(ms: number | null | undefined): string {
+  if (ms == null || Number.isNaN(ms)) return "—";
+  if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)} min`;
+  if (ms >= 1000) return `${(ms / 1000).toFixed(ms >= 10_000 ? 1 : 2)} s`;
+  if (ms >= 10) return `${ms.toFixed(0)} ms`;
+  return `${ms.toFixed(2)} ms`;
+}
+
+export function fmtNum(v: number | null | undefined, digits = 0): string {
+  if (v == null || Number.isNaN(v)) return "—";
+  return v.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+}
+
+export function fmtBytes(b: number | null | undefined): string {
+  if (b == null || Number.isNaN(b)) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let v = b;
+  let i = 0;
+  while (Math.abs(v) >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(i === 0 ? 0 : v >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+/** HD relative to EF: +250% means HD takes 3.5x as long. */
+export function pctDiff(ef: number | null | undefined, hd: number | null | undefined): number | null {
+  if (ef == null || hd == null || ef === 0) return null;
+  return ((hd - ef) / ef) * 100;
+}
+
+export function fmtPct(p: number | null): string {
+  if (p == null) return "—";
+  const sign = p > 0 ? "+" : "";
+  return `${sign}${p.toFixed(Math.abs(p) >= 100 ? 0 : 1)}%`;
+}

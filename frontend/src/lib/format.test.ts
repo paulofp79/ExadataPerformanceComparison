@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellsText, racText, splitLogin } from "./format";
+import { cellsText, fmtBytes, fmtMs, fmtNum, fmtPct, pctDiff, racText, splitLogin } from "./format";
 
 describe("format", () => {
   it("describes cells and RAC", () => {
@@ -13,5 +13,28 @@ describe("format", () => {
     expect(splitLogin("", "scott/tiger@ALIAS")).toEqual({ user: "scott", dsn: "ALIAS" });
     expect(splitLogin("sys", "scott@h/s")).toEqual({ user: "sys", dsn: "h/s" });
     expect(splitLogin("u", "(DESCRIPTION=(HOST=a@b))").dsn).toBe("(DESCRIPTION=(HOST=a@b))");
+  });
+});
+
+
+describe("number formats", () => {
+  it("formats durations", () => {
+    expect(fmtMs(0.2)).toBe("0.20 ms");
+    expect(fmtMs(42.4)).toBe("42 ms");
+    expect(fmtMs(1500)).toBe("1.50 s");
+    expect(fmtMs(90_000)).toBe("1.5 min");
+    expect(fmtMs(null)).toBe("—");
+  });
+  it("formats bytes and numbers", () => {
+    expect(fmtBytes(512)).toBe("512 B");
+    expect(fmtBytes(1536)).toBe("1.5 KB");
+    expect(fmtBytes(409_600_000)).toBe("391 MB");
+    expect(fmtNum(1234567)).toBe("1,234,567");
+  });
+  it("computes HD vs EF difference", () => {
+    expect(pctDiff(100, 350)).toBe(250);
+    expect(pctDiff(0, 5)).toBeNull();
+    expect(fmtPct(250)).toBe("+250%");
+    expect(fmtPct(-12.345)).toBe("-12.3%");
   });
 });

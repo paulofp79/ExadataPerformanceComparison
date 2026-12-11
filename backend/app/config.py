@@ -39,6 +39,7 @@ class Settings:
     timeout_s: int = DEFAULT_TIMEOUT_S  # call_timeout for every Oracle round trip
     tls_cert: Path | None = None
     tls_key: Path | None = None
+    demo_delay: float = 1.0           # scale of the pause per demo iteration (0 in tests)
 
     @property
     def exposed(self) -> bool:

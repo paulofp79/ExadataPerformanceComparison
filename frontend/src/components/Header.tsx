@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, Status, TARGETS } from "../api/client";
 import { applyTheme, loadTheme, nextTheme, SIDE_NAME, ThemeChoice } from "../lib/theme";
 
@@ -9,6 +9,7 @@ const THEME_LABEL: Record<ThemeChoice, string> = { system: "Auto", light: "Light
 export default function Header({ status }: { status: Status }) {
   const qc = useQueryClient();
   const nav = useNavigate();
+  const loc = useLocation();
   const [theme, setTheme] = useState<ThemeChoice>(loadTheme());
   const disconnect = useMutation({
     mutationFn: () => api.disconnect(),
@@ -32,7 +33,9 @@ export default function Header({ status }: { status: Status }) {
         <nav className="nav">
           <NavLink to="/" end>Overview</NavLink>
           <NavLink to="/setup">Setup</NavLink>
-          <NavLink to="/run">Run</NavLink>
+          <NavLink to="/run" className={({ isActive }) => (isActive || loc.pathname.startsWith("/runs/") ? "active" : "")}>
+            Run
+          </NavLink>
           <NavLink to="/compare">Compare</NavLink>
           <NavLink to="/history">History</NavLink>
         </nav>

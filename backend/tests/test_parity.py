@@ -2,7 +2,7 @@
 from app.oracle import sql as Q
 from app.oracle.demo_source import DemoSource
 from app.oracle.oracle_source import OracleSource
-from app.oracle.source import ACCESS_CHECKS, ConnectParams, TargetInfo
+from app.oracle.source import ACCESS_CHECKS, ConnectParams, TargetInfo  # noqa: I001
 
 CELL_XML = "<cli-output><cell><name>c1</name><makeModel>Oracle Corporation ORACLE SERVER X10-2L_EXTREME_FLASH</makeModel><releaseVersion>24.1.6.0.0.241010</releaseVersion></cell></cli-output>"
 
@@ -62,3 +62,102 @@ def test_cell_versions_and_xplan_check():
     assert Q.cell_versions([CELL_XML, None, "<x/>"]) == "24.1.6.0.0.241010"
     assert Q.cell_versions([]) is None
     assert not Q.xplan_ok(["User has no SELECT privilege on V$SQL_PLAN"])
+
+
+# ---------------------------------------------------------------------------------------------------
+# run_iteration: OracleSource against a scripted fake connection vs DemoSource
+# ---------------------------------------------------------------------------------------------------
+class FakeCursor:
+    def __init__(self, conn):
+        self.conn, self.description, self._rows, self.arraysize, self.prefetchrows = conn, None, [], 100, 2
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+    def execute(self, sql, binds=None):
+        self.conn.log.append((sql, binds))
+        if sql == Q.SNAPSHOT:
+            self.conn.gets += 6
+            self._rows = [("stat", "consistent gets", self.conn.gets), ("time", "DB time", self.conn.gets * 100),
+                          ("event_waits", "cell single block physical read", self.conn.reads),
+                          ("event_us", "cell single block physical read", self.conn.reads * 300)]
+            self.description = [("KIND",), ("NAME",), ("VALUE",)]
+        elif sql.startswith("/* EXACMP:"):
+            self.conn.gets += 1000
+            self.conn.reads += 50
+            self._rows = [(42,)] if "SELECT COUNT(*) FROM (" in sql else [(i,) for i in range(1234)]
+            self.description = [("C1",)]
+        elif sql == Q.CURSOR:
+            self.description = [(c.upper(),) for c in ("sql_id", "child_number", "plan_hash_value", *Q.SQLIO_COLUMNS)]
+            self._rows = [("abcd1234efgh5", 0, 987654, *[1.0] * len(Q.SQLIO_COLUMNS))]
+        elif sql == Q.PLAN:
+            self.description = [("PLAN_TABLE_OUTPUT",)]
+            self._rows = [("Plan hash value: 987654",), ("| 0 | SELECT STATEMENT |",)]
+        else:      # ALTER SESSION / flush
+            self.description, self._rows = None, []
+
+    def __iter__(self):
+        rows, self._rows = self._rows, []
+        return iter(rows)
+
+    def fetchmany(self, n):
+        out, self._rows = self._rows[:n], self._rows[n:]
+        return out
+
+    def fetchone(self):
+        return self._rows.pop(0) if self._rows else None
+
+
+class FakeConn:
+    def __init__(self):
+        self.log, self.gets, self.reads, self.closed = [], 0, 0, False
+
+    def cursor(self):
+        return FakeCursor(self)
+
+    def close(self):
+        self.closed = True
+
+
+def test_run_iteration_shapes_match(monkeypatch):
+    import oracledb
+
+    from app.engine import stats
+    from app.oracle.source import IterationSpec
+    conn = FakeConn()
+    monkeypatch.setattr(oracledb, "connect", lambda **kw: conn)
+    src = canned_oracle()
+    spec = IterationSpec(run_id=5, seq=2, sql="select * from t where c1 = :b1", arraysize=100,
+                         alter_session=["ALTER SESSION SET cell_offload_processing = TRUE"],
+                         binds=[{"name": "b1", "type": "number", "value": "7"}])
+    o = src.run_iteration(spec)
+    d = DemoSource("ef", sleep_scale=0).run_iteration(spec)
+    assert set(o.model_dump()) == set(d.model_dump())
+    assert set(o.cursor.sqlio) == set(d.cursor.sqlio) == set(Q.SQLIO_COLUMNS)
+    assert len(o.calibration) == len(d.calibration) == Q.CALIBRATION_SNAPSHOTS
+    for raw in (o, d):
+        assert set(raw.after) == set(stats.KINDS)
+    # Oracle side: all in one session, in order, tagged, with binds, then closed
+    sent = [s for s, _ in conn.log]
+    assert sent[0].startswith("ALTER SESSION")
+    tagged = [x for x in conn.log if x[0].startswith("/* EXACMP:5:2 */")]
+    assert tagged == [("/* EXACMP:5:2 */ select * from t where c1 = :b1", {"b1": 7})]
+    assert o.rows == 1234 and o.cursor.sql_id == "abcd1234efgh5" and conn.closed
+    delta = stats.measured(o.calibration[-1], o.after, stats.calibration(o.calibration))
+    assert delta["stat"]["consistent gets"] == 1000            # the snapshot's own 6 gets are gone
+    assert delta["event_waits"]["cell single block physical read"] == 50
+    assert ("/* EXACMP:5:2 */%" in str(conn.log)) and o.plan_format == "TYPICAL"
+
+
+def test_run_iteration_count_only(monkeypatch):
+    import oracledb
+
+    from app.oracle.source import IterationSpec
+    conn = FakeConn()
+    monkeypatch.setattr(oracledb, "connect", lambda **kw: conn)
+    o = canned_oracle().run_iteration(IterationSpec(run_id=1, seq=1, sql="select * from t", count_only=True))
+    assert any(s.startswith("/* EXACMP:1:1 */ SELECT COUNT(*) FROM (") for s, _ in conn.log)
+    assert o.rows == 42    # the count, not the number of rows fetched

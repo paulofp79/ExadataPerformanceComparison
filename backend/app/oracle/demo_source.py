@@ -6,10 +6,17 @@ Milestone 2 adds the per-iteration statistics model on top of these profiles.
 """
 from __future__ import annotations
 
+import hashlib
+import random
+import re
+import time
 from dataclasses import dataclass
 
+from ..engine import sqltext
+from ..engine.sqltext import sql_hash
 from .oracle_source import warnings_for
-from .source import ACCESS_CHECKS, Target, TargetInfo
+from .sql import plan_format as sql_plan_format
+from .source import ACCESS_CHECKS, CursorInfo, IterationRaw, IterationSpec, Target, TargetInfo
 
 
 @dataclass(frozen=True)
@@ -39,9 +46,10 @@ PROFILES: dict[Target, DemoProfile] = {
 class DemoSource:
     mode = "demo"
 
-    def __init__(self, target: Target):
+    def __init__(self, target: Target, sleep_scale: float = 1.0):
         self.target = target
         self.profile = PROFILES[target]
+        self.sleep_scale = sleep_scale   # demo iterations pause briefly so live progress is visible; 0 in tests
 
     def probe(self) -> TargetInfo:
         p = self.profile
@@ -55,5 +63,186 @@ class DemoSource:
         info.warnings = warnings_for(info)
         return info
 
+    def run_iteration(self, spec: IterationSpec) -> IterationRaw:
+        return _run_iteration(self, spec)
+
+    def cancel(self) -> None:
+        pass
+
     def close(self) -> None:
         pass
+
+
+# ---------------------------------------------------------------------------------------------------
+# Measured iterations: a small physical model of the two systems
+# ---------------------------------------------------------------------------------------------------
+BLOCK = 8192
+_AGGREGATE = re.compile(r"^\s*SELECT\s+(?:/\*.*?\*/\s*)?(COUNT|SUM|MIN|MAX|AVG)\s*\(", re.I | re.S)
+_INDEX_PATH = re.compile(r"=\s*:\w+|/\*\+[^*]*\bINDEX\b|\bBETWEEN\s+:\w+", re.I)
+
+# What one snapshot query costs in a session (subtracted by the engine's calibration).
+SNAPSHOT_COST = {
+    "stat": {"session logical reads": 6, "consistent gets": 6, "user calls": 3, "execute count": 1,
+             "SQL*Net roundtrips to/from client": 2, "bytes sent via SQL*Net to client": 9800,
+             "sorts (memory)": 1, "recursive calls": 1},
+    "time": {"DB time": 900, "sql execute elapsed time": 700, "DB CPU": 600},
+    "event_waits": {"SQL*Net message from client": 2},
+    "event_us": {"SQL*Net message from client": 120},
+}
+
+
+def _h(*parts) -> int:
+    return int.from_bytes(hashlib.sha1("|".join(map(str, parts)).encode()).digest()[:8], "big")
+
+
+def _sql_id(text: str) -> str:
+    alphabet = "0123456789abcdfghjkmnpqrstuvwxyz"
+    n = _h(text)
+    return "".join(alphabet[(n >> (5 * i)) & 31] for i in range(13))
+
+
+def _add(snap: dict, extra: dict, rng: random.Random | None = None) -> dict:
+    out = {k: dict(v) for k, v in snap.items()}
+    for k, names in extra.items():
+        for n, v in names.items():
+            noise = rng.choice((0, 0, 0, 1)) if rng is not None and k == "stat" and v > 1 else 0
+            out.setdefault(k, {})[n] = out.get(k, {}).get(n, 0.0) + float(v) + noise
+    return out
+
+
+class _Workload:
+    """Same logical work on both sides (same SQL, same table); only the physics differs."""
+
+    def __init__(self, sql: str):
+        s = sql_hash(sql)
+        self.index_path = bool(_INDEX_PATH.search(sql))
+        self.aggregate = bool(_AGGREGATE.match(sqltext.clean(sql)))
+        r = random.Random(_h("table", s))
+        self.blocks = r.randrange(180_000, 1_600_000)                  # table size in blocks
+        self.si_saved = r.choice((0.0, 0.0, 0.18, 0.42, 0.66))          # storage index savings
+        self.selectivity = r.uniform(0.02, 0.09)                       # bytes returned / bytes scanned
+        self.rows = r.randrange(800, 24_000) if self.index_path else r.randrange(30_000, 2_500_000)
+        self.plan_seed = s
+
+
+def _demo_plan(w: _Workload, fmt: str, sql_id: str, child: int, phv: int, a_time_s: float, reads: int) -> str:
+    def t(sec: float) -> str:
+        h, rem = divmod(sec, 3600)
+        m, s = divmod(rem, 60)
+        return f"{int(h):02d}:{int(m):02d}:{s:05.2f}"
+    actual = fmt.startswith("ALLSTATS")
+    hdr = [f"SQL_ID  {sql_id}, child number {child}", "-" * 40, "", f"Plan hash value: {phv}", ""]
+    if w.index_path:
+        lines = [(0, "SELECT STATEMENT", "", w.rows), (1, " TABLE ACCESS BY INDEX ROWID BATCHED", "T_EXACMP", w.rows),
+                 (2, "  INDEX RANGE SCAN", "T_EXACMP_IX1", w.rows)]
+        pred = ["   2 - access(\"C1\"=:B1)"]
+    else:
+        lines = [(0, "SELECT STATEMENT", "", 1), (1, " SORT AGGREGATE", "", 1),
+                 (2, "  TABLE ACCESS STORAGE FULL", "T_EXACMP", w.rows)]
+        pred = ["   2 - storage(\"PAD\" LIKE '%X%')", "       filter(\"PAD\" LIKE '%X%')"]
+    if actual:
+        head = "| Id  | Operation                            | Name         | Starts | E-Rows | A-Rows |   A-Time   | Buffers | Reads  |"
+        rows = [f"| {i:>3} | {op:<36} | {nm:<12} |      1 | {er:>6} | {er:>6} | {t(a_time_s)} | "
+                f"{w.blocks if not w.index_path else w.rows * 3:>7} | {reads:>6} |" for i, op, nm, er in lines]
+    else:
+        head = "| Id  | Operation                            | Name         | Rows  | Bytes | Cost (%CPU)| Time     |"
+        rows = [f"| {i:>3} | {op:<36} | {nm:<12} | {er:>5} |  {er * 3 // 1000 + 1:>3}K| {w.blocks // 900 + 2:>6} (1)| 00:00:01 |"
+                for i, op, nm, er in lines]
+    sep = "-" * len(head)
+    return "\n".join(hdr + [sep, head, sep, *rows, sep, "", "Predicate Information (identified by operation id):",
+                            "---------------------------------------------------", "", *pred, ""])
+
+
+def _run_iteration(self: "DemoSource", spec: IterationSpec) -> IterationRaw:
+    p = self.profile
+    w = _Workload(spec.sql)
+    rng = random.Random(_h(self.target, spec.run_id, spec.seq, w.plan_seed))
+    tagged = sqltext.prepare(spec.sql, spec.run_id, spec.seq, count_only=spec.count_only,
+                             gather_stats=spec.gather_stats)
+    warm = not spec.flush_cache and spec.seq > 2          # second round on: part of the index path is cached
+    work: dict[str, dict[str, float]] = {"stat": {}, "time": {}, "event_waits": {}, "event_us": {}}
+    st, ev_n, ev_us = work["stat"], work["event_waits"], work["event_us"]
+    result_rows = 1 if w.aggregate else w.rows             # rows the user's SQL returns
+    rows_out = 1 if spec.count_only else result_rows     # rows actually fetched
+    if w.index_path:
+        gets = w.rows * 3
+        reads = int(w.rows * 0.92 * (0.35 if warm else 1.0))
+        lat_ms = rng.uniform(*p.single_block_ms)
+        io_ms = reads * lat_ms
+        cpu_ms = gets * 0.0016 * rng.uniform(0.95, 1.08)
+        hits = int(reads * (p.flash_hit if self.target == "ef" else rng.uniform(0.08, 0.3)))
+        st.update({"consistent gets": gets, "session logical reads": gets, "physical reads": reads,
+                   "physical read requests": reads, "physical read total IO requests": reads,
+                   "physical read total bytes": reads * BLOCK, "physical read bytes": reads * BLOCK,
+                   "cell flash cache read hits": hits, "index fetch by key": 1,
+                   "table fetch by rowid": w.rows, "buffer is not pinned count": gets // 2})
+        ev_n["cell single block physical read"] = reads
+        ev_us["cell single block physical read"] = io_ms * 1000
+        eligible = returned = saved = 0.0
+        phys_bytes = reads * BLOCK
+    else:
+        scanned = w.blocks * BLOCK
+        saved = scanned * w.si_saved * rng.uniform(0.97, 1.0)
+        read_bytes = scanned - saved
+        returned = read_bytes * w.selectivity * rng.uniform(0.97, 1.03)
+        # smart scan throughput for this table across 3 cells (MB/s): flash vs disks (+ flash cache share)
+        mbps = rng.uniform(19_000, 23_000) if self.target == "ef" else rng.uniform(4_200, 6_100)
+        io_ms = read_bytes / 1e6 / mbps * 1000 + rng.uniform(2, 6)
+        cpu_ms = returned / 1e6 * 0.9 + w.rows * 0.00008
+        mb_req = int(read_bytes / (1024 * 1024)) + 1
+        st.update({"consistent gets": w.blocks, "consistent gets direct": w.blocks, "session logical reads": w.blocks,
+                   "physical reads": int(read_bytes / BLOCK), "physical reads direct": int(read_bytes / BLOCK),
+                   "physical read total IO requests": mb_req, "physical read total multi block requests": mb_req,
+                   "physical read requests": mb_req, "physical read total bytes": read_bytes,
+                   "physical read bytes": read_bytes, "cell scans": 1, "table scans (long tables)": 1,
+                   "table scans (direct read)": 1,
+                   "cell physical IO bytes eligible for predicate offload": scanned,
+                   "cell physical IO bytes eligible for smart IOs": scanned,
+                   "cell physical IO interconnect bytes returned by smart scan": returned,
+                   "cell physical IO bytes saved by storage index": saved,
+                   "cell flash cache read hits": int(mb_req * (p.flash_hit if self.target == "ef" else 0.31)),
+                   "cell physical IO interconnect bytes": returned + 4096 * mb_req // 64})
+        waits = max(3, int(io_ms / 1.7))
+        ev_n["cell smart table scan"] = waits
+        ev_us["cell smart table scan"] = io_ms * 1000
+        eligible, phys_bytes = scanned, read_bytes
+    trips = 1 + (0 if spec.count_only else rows_out // max(1, spec.arraysize))
+    net_ms = trips * rng.uniform(0.08, 0.14)
+    ev_n["SQL*Net message from client"] = trips
+    ev_us["SQL*Net message from client"] = net_ms * 1000
+    hard_parse_ms = rng.uniform(1.5, 3.5)
+    elapsed_ms = io_ms + cpu_ms + net_ms + hard_parse_ms + rng.uniform(0.2, 1.2)
+    st.update({"CPU used by this session": round(cpu_ms / 10), "parse count (hard)": 1, "parse count (total)": 1,
+               "execute count": 1, "user calls": 3 + trips, "SQL*Net roundtrips to/from client": trips,
+               "sorts (memory)": 0 if w.index_path else 1})
+    db_us = (elapsed_ms - net_ms) * 1000
+    work["time"] = {"DB time": db_us, "DB CPU": cpu_ms * 1000, "sql execute elapsed time": db_us - hard_parse_ms * 1000,
+                    "parse time elapsed": hard_parse_ms * 1000, "hard parse elapsed time": hard_parse_ms * 900}
+
+    base_rng = random.Random(_h("base", self.target, spec.run_id, spec.seq))
+    base = {k: {n: float(base_rng.randrange(50, 5000)) for n in names} for k, names in
+            {"stat": list(SNAPSHOT_COST["stat"]) + list(st), "time": list(work["time"]) + ["DB CPU"],
+             "event_waits": list(ev_n), "event_us": list(ev_us)}.items()}
+    calib = [base]
+    for _ in range(3):
+        calib.append(_add(calib[-1], SNAPSHOT_COST, rng))
+    after = _add(_add(calib[-1], work), SNAPSHOT_COST, rng)
+
+    sql_id = _sql_id(tagged)
+    phv = _h("phv", w.plan_seed, w.index_path) % 4_000_000_000
+    fmt = sql_plan_format("ALL", spec.gather_stats)
+    reads_plan = int(st.get("physical reads", 0))
+    plan = _demo_plan(w, fmt, sql_id, 0, phv, elapsed_ms / 1000, reads_plan)
+    cursor = CursorInfo(sql_id=sql_id, child_number=0, plan_hash_value=phv, sqlio={
+        "physical_read_bytes": phys_bytes, "physical_read_requests": st.get("physical read total IO requests", 0),
+        "io_cell_offload_eligible_bytes": eligible,
+        "io_interconnect_bytes": returned + (0 if eligible else phys_bytes),
+        "io_cell_uncompressed_bytes": eligible, "io_cell_offload_returned_bytes": returned,
+        "buffer_gets": st["consistent gets"], "disk_reads": st.get("physical reads", 0),
+        "cpu_time": cpu_ms * 1000, "elapsed_time": db_us, "user_io_wait_time": io_ms * 1000, "executions": 1})
+    if self.sleep_scale:
+        time.sleep(min(2.5, 0.4 + elapsed_ms / 1000 * 0.1) * self.sleep_scale)
+    return IterationRaw(elapsed_ms=round(elapsed_ms, 3), rows=result_rows if spec.count_only else rows_out,
+                        calibration=calib, after=after, cursor=cursor, plan_format=fmt, plan_text=plan,
+                        notes=["buffer cache flushed on this instance"] if spec.flush_cache else [])
+
