@@ -167,7 +167,8 @@ def _run_iteration(self: "DemoSource", spec: IterationSpec) -> IterationRaw:
     if w.index_path:
         gets = w.rows * 3
         reads = int(w.rows * 0.92 * (0.35 if warm else 1.0))
-        lat_ms = rng.uniform(*p.single_block_ms)
+        # each system has its own typical latency for this table; iterations vary around it by +-8%
+        lat_ms = random.Random(_h("lat", self.target, w.plan_seed)).uniform(*p.single_block_ms) * rng.uniform(0.92, 1.08)
         io_ms = reads * lat_ms
         cpu_ms = gets * 0.0016 * rng.uniform(0.95, 1.08)
         hits = int(reads * (p.flash_hit if self.target == "ef" else rng.uniform(0.08, 0.3)))

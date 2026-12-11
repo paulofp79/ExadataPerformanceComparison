@@ -23,7 +23,7 @@ def compute():
 def test_stats_golden():
     got = json.loads(json.dumps(compute(), sort_keys=True))
     path = GOLDEN / "stats_expected.json"
-    if os.environ.get("EXACMP_REGEN"):
+    if os.environ.get("EXACMP_REGEN") == "1":
         path.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n")
     assert got == json.loads(path.read_text())
 

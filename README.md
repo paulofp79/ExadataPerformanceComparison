@@ -5,14 +5,14 @@ and one with **hard disks (HD)**, and see exactly where the time goes on each: s
 wait events, smart scan and offload, flash cache, storage indexes, single-block and multiblock read latency, and
 the execution plans side by side.
 
-> **Status:** milestones 1 and 2 of 5. Connections, demo data, the login page, the run script and measured test runs work today. The pages
+> **Status:** milestones 1 to 3 of 5. Connections, demo data, the run script, measured test runs and the Compare page work today. The pages
 > marked *(coming)* below arrive in the next milestones.
 
 | Milestone | Delivers | State |
 |---|---|---|
 | M1 | Package, SQLite, CLI and `exacompare.sh`, demo source, connections and login page | done |
 | M2 | Run engine: fresh session per iteration, stat snapshots with calibration, live progress (SSE) | done |
-| M3 | Compare page: KPI tiles, charts, stat-delta table, plans, findings | coming |
+| M3 | Compare page: KPI tiles, charts, stat-delta table, plans, findings | done |
 | M4 | Setup: DDL generator and loader on EF, HD or both | coming |
 | M5 | History, per-query trend, CSV/zip export, login + HTTPS for network access | coming |
 
@@ -23,7 +23,7 @@ the execution plans side by side.
 | **Connect** | Two cards, EF and HD. **Test** shows the DB version, instance and host, RAC instance count, storage cell count, cell model and cell software version (`V$CELL`, `V$CELL_CONFIG`), `statistics_level`, and whether the user can read `V$MYSTAT`, `V$STATNAME`, `V$SESSTAT`, `V$SESS_TIME_MODEL`, `V$SESSION_EVENT`, `V$SQL` and `DBMS_XPLAN.DISPLAY_CURSOR`, and has `ALTER SYSTEM` for the cache flush. The header badge shows what is connected; **Disconnect** returns here without a restart. |
 | **Setup** *(coming)* | An editable DDL script for the test user, table and indexes: row count, row size, compression (none, OLTP, HCC QUERY/ARCHIVE LOW/HIGH), `CELL_FLASH_CACHE` (DEFAULT/KEEP/NONE), load parallelism and statistics. Runs on EF, HD or both with live progress, then shows segment size and blocks per side. |
 | **Run** | SQL with binds and pre-run `ALTER SESSION` statements; iterations alternating EF and HD (EF,HD then HD,EF), warm-up rounds to discard, fetch all rows or wrap in `count(*)`, arraysize, the `GATHER_PLAN_STATISTICS` hint, optional buffer cache flush. Each iteration appears as it finishes, with its elapsed time, rows, consistent gets, physical reads, offload-eligible bytes, SQL_ID and plan hash; the running median per side and the HD vs EF difference update live, and a warning shows when the plan hash values differ. One run at a time. |
-| **Compare** *(coming)* | KPI tiles and charts: elapsed time (median, min, max, spread) and % difference, CPU, consistent gets, physical reads, smart scan and offload efficiency, storage index savings, flash cache hit %, read latencies, time model and wait events. The full stat-delta table with a `LIKE '%name%'` filter and CSV export, both plans with a warning when the plan hash differs, and findings such as "HD is slower because of cell single block physical read latency, not more I/O". |
+| **Compare** | Any two measured sides: one run's EF vs HD (the default), or any run and side against any other. **Findings** first, rule-based, each with the numbers behind it: which side is slower and by how much, then why ("HD is slower because of cell single block physical read latency, not more I/O", "Smart scan did not happen on HD", "HD scans the same data more slowly", more physical reads, CPU-bound), then warnings (different plans, different amount of work, noisy iterations) and notes (storage index, flash cache). **KPI tiles** with both values and the % difference: elapsed median, DB CPU, DB wait time, consistent gets, physical reads and bytes, offload-eligible and interconnect bytes, offload efficiency, storage index savings, flash cache hit %, single-block, multiblock and smart scan latency. **Charts** (ECharts): elapsed per iteration with medians, where the time goes (DB CPU / DB waits / client) and wait events as stacked bars, read latency, and I/O and offload bytes. **Plans** side by side with a warning when the plan hash values differ. **All statistics**: every delta (statistics, time model, waits, `V$SQL` I/O) with median/min/max per side and the difference, a name filter that works like `LIKE` (`cell%flash%`, or plain text for `%text%`), sorting, and CSV export. |
 | **History** *(coming)* | Every run with its parameters, stats and plans; filter, pick any two to compare, export CSV or zip, and a per-query trend chart. |
 
 ## Install
@@ -124,6 +124,6 @@ make dev-frontend    # Vite on :5173, proxying /api to :8050
 make frontend        # rebuild frontend/dist; commit it with the source change
 ```
 
-Charts (M3) use Apache ECharts bundled into `frontend/dist`, so they work on machines with no internet access.
+Charts use Apache ECharts, bundled into `frontend/dist` (only the bar and line modules), so they work on machines with no internet access: there is nothing to switch for offline use.
 
 See [CLAUDE.md](CLAUDE.md) for the project rules.

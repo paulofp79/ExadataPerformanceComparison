@@ -27,13 +27,33 @@ class Database:
         if not memory:
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._lock = threading.RLock()
-        self.conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA foreign_keys = ON")
+        self._memory = memory
+        self._local = threading.local()
+        self._all: list[sqlite3.Connection] = []
+        self._shared = self._open() if memory else None
         if not memory:
             self.conn.execute("PRAGMA journal_mode = WAL")
             os.chmod(self.path, 0o600)
         self.migrate()
+
+    def _open(self) -> sqlite3.Connection:
+        c = sqlite3.connect(str(self.path) if not self._memory else ":memory:", check_same_thread=False,
+                            isolation_level=None, timeout=15)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA foreign_keys = ON")
+        with self._lock:
+            self._all.append(c)
+        return c
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """One connection per thread (WAL: readers never block the run thread's writes)."""
+        if self._shared is not None:
+            return self._shared
+        c = getattr(self._local, "conn", None)
+        if c is None:
+            c = self._local.conn = self._open()
+        return c
 
     # ---- schema ---------------------------------------------------------------------------
     def migrate(self) -> None:
@@ -54,7 +74,14 @@ class Database:
         return [r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
 
     def close(self) -> None:
-        self.conn.close()
+        with self._lock:
+            for c in self._all:
+                try:
+                    c.close()
+                except sqlite3.Error:
+                    pass
+            self._all.clear()
+        self._local = threading.local()
 
     # ---- saved connections ----------------------------------------------------------------
     def save_connection(self, **kw: Any) -> int:

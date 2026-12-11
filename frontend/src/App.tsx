@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api/client";
 import Header from "./components/Header";
+import Compare from "./pages/Compare";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
@@ -34,7 +35,7 @@ export default function App() {
               <Route path="/setup" element={<Placeholder title="Setup" milestone="M4" />} />
               <Route path="/run" element={<Run status={s} />} />
               <Route path="/runs/:id" element={<RunDetail />} />
-              <Route path="/compare" element={<Placeholder title="Compare" milestone="M3" />} />
+              <Route path="/compare" element={<Compare />} />
               <Route path="/history" element={<Placeholder title="History" milestone="M5" />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </>

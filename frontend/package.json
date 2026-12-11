@@ -12,6 +12,7 @@
   "dependencies": {
     "@tanstack/react-query": "5.90.2",
     "@tanstack/react-virtual": "3.13.12",
+    "echarts": "6.1.0",
     "react": "19.1.1",
     "react-dom": "19.1.1",
     "react-router-dom": "7.9.3"

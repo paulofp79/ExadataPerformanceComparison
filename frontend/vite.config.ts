@@ -10,6 +10,6 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": { target: "http://127.0.0.1:8050", changeOrigin: false } },
   },
-  build: { outDir: "dist", sourcemap: false, emptyOutDir: true },
+  build: { outDir: "dist", sourcemap: false, emptyOutDir: true, chunkSizeWarningLimit: 1200 },
   test: { environment: "node" },
 });

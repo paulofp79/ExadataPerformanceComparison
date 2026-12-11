@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
-from .api import connections, runs, status
+from .api import compare, connections, runs, status
 from .config import FRONTEND_DIST, Settings, load_settings
 from .db import Database
 from .engine.events import EventHub
@@ -84,6 +84,7 @@ def create_app(settings: Settings | None = None, source_factory: SourceFactory =
     app.include_router(status.router)
     app.include_router(connections.router)
     app.include_router(runs.router)
+    app.include_router(compare.router)
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str):

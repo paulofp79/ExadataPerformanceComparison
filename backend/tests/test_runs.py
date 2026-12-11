@@ -128,3 +128,50 @@ def test_interrupted_runs_marked_on_startup(settings):
     from app.main import create_app
     with TestClient(create_app(settings)) as c:
         assert c.get(f"/api/runs/{rid}").json()["status"] == "interrupted"
+
+
+def test_compare_api(client):
+    client.post("/api/demo")
+    rid = _start(client, sql=INDEX, binds=[{"name": "b1", "value": "1"}])
+    wait_run(client, rid)
+    r = client.get(f"/api/compare?run={rid}").json()
+    assert r["a"]["target"] == "ef" and r["b"]["target"] == "hd" and r["same_sql"]
+    assert r["findings"][0]["rule"] == "speed"
+    assert any(f["rule"] == "single_block_latency" for f in r["findings"])
+    assert {p["target"] for p in r["a"]["plans"]} == {"ef"}
+    assert len(r["elapsed"]["a"]) == 3
+    # explicit sides, and two runs on the same side
+    rid2 = _start(client)
+    wait_run(client, rid2)
+    r2 = client.get(f"/api/compare?a={rid}:hd&b={rid2}:hd").json()
+    assert r2["a"]["name"] == f"HD run {rid}" and r2["same_sql"] is False
+    assert client.get("/api/compare?a=1:xx&b=1:hd").status_code == 422
+    assert client.get("/api/compare?run=999").status_code == 404
+
+
+def test_compare_stats_filter(client):
+    client.post("/api/demo")
+    rid = _start(client)
+    wait_run(client, rid)
+    rows = client.get(f"/api/compare/stats?run={rid}").json()["rows"]
+    assert {r["kind"] for r in rows} >= {"stat", "time", "event_us", "sqlio"}
+    cell = client.get(f"/api/compare/stats?run={rid}&name=%25CELL%25").json()["rows"]
+    assert cell and all("cell" in r["name"].lower() for r in cell)
+    assert client.get(f"/api/compare/stats?run={rid}&kind=time").json()["rows"][0]["kind"] == "time"
+
+
+def test_reads_while_a_run_writes(settings):
+    """REST reads from the server threads while the run thread writes: separate SQLite connections."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from conftest import fake_factory
+    with TestClient(create_app(settings.with_(demo_delay=0.01), source_factory=fake_factory)) as c:
+        c.post("/api/demo")
+        rid = _start(c, iterations=15)
+        with ThreadPoolExecutor(4) as ex:
+            codes = list(ex.map(lambda _: c.get(f"/api/runs/{rid}").status_code, range(24)))
+        assert set(codes) == {200}
+        assert wait_run(c, rid)["status"] == "ok"

@@ -191,3 +191,71 @@ export const runsApi = {
   remove: (id: number) => request<void>("DELETE", `/api/runs/${id}`),
   plans: (id: number) => request<{ plans: Plan[] }>("GET", `/api/runs/${id}/plans`),
 };
+
+// ---- compare ----------------------------------------------------------------------------------
+export interface Kpi {
+  key: string;
+  label: string;
+  unit: "ms" | "count" | "bytes" | "pct";
+  better: "lower" | "higher" | "neutral";
+  a: number | null;
+  b: number | null;
+  diff_pct: number | null;
+}
+
+export interface Finding {
+  severity: "headline" | "key" | "warn" | "info";
+  rule: string;
+  title: string;
+  detail: string;
+}
+
+export interface CompareSide {
+  run_id: number;
+  target: Target;
+  name: string;
+  label: string | null;
+  sql_text: string;
+  sql_hash: string;
+  created_at: string;
+  demo: boolean;
+  info: TargetInfo | null;
+  plans: Plan[];
+  iterations: number;
+}
+
+export interface Comparison {
+  a: CompareSide;
+  b: CompareSide;
+  same_sql: boolean;
+  metrics: { a: Record<string, number | null>; b: Record<string, number | null> };
+  kpis: Kpi[];
+  elapsed: { a: number[]; b: number[] };
+  time_breakdown: { a: Record<string, number>; b: Record<string, number> };
+  wait_events: { events: string[]; a: number[]; b: number[] };
+  plan_hash_values: { a: number[]; b: number[] };
+  plan_hash_differs: boolean;
+  findings: Finding[];
+}
+
+export interface StatRow {
+  kind: string;
+  name: string;
+  a_median: number;
+  a_min: number;
+  a_max: number;
+  b_median: number;
+  b_min: number;
+  b_max: number;
+  diff_pct: number | null;
+}
+
+export type SideRef = { run: number; target: Target };
+export const sideParam = (s: SideRef) => `${s.run}:${s.target}`;
+
+export const compareApi = {
+  get: (a: SideRef, b: SideRef) =>
+    request<Comparison>("GET", `/api/compare?a=${sideParam(a)}&b=${sideParam(b)}`),
+  stats: (a: SideRef, b: SideRef) =>
+    request<{ rows: StatRow[] }>("GET", `/api/compare/stats?a=${sideParam(a)}&b=${sideParam(b)}`),
+};

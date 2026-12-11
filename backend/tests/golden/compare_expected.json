@@ -1,0 +1,773 @@
+{
+ "index_latency": {
+  "elapsed": {
+   "a": [
+    820,
+    840,
+    860
+   ],
+   "b": [
+    18500,
+    19100,
+    19800
+   ]
+  },
+  "findings": [
+   {
+    "detail": "Median elapsed 19,100 ms on HD vs 840 ms on EF.",
+    "rule": "speed",
+    "severity": "headline",
+    "title": "HD is 22.7\u00d7 slower than EF"
+   },
+   {
+    "detail": "About the same number of single-block reads (3,310 vs 3,300), but each one takes 5.74 ms on HD vs 0.22 ms on EF. That is 18,998 ms of the 19,100 ms on HD.",
+    "rule": "single_block_latency",
+    "severity": "key",
+    "title": "HD is slower because of cell single block physical read latency, not more I/O"
+   },
+   {
+    "detail": "99% of read requests hit flash on EF vs 16% on HD.",
+    "rule": "flash_hit",
+    "severity": "info",
+    "title": "Flash cache hit ratios differ"
+   }
+  ],
+  "kpis": [
+   {
+    "a": 840,
+    "b": 19100,
+    "better": "lower",
+    "diff_pct": 2173.809523809524,
+    "key": "elapsed_ms",
+    "label": "Elapsed (median)",
+    "unit": "ms"
+   },
+   {
+    "a": 50.0,
+    "b": 48.0,
+    "better": "lower",
+    "diff_pct": -4.0,
+    "key": "cpu_ms",
+    "label": "DB CPU",
+    "unit": "ms"
+   },
+   {
+    "a": 740.0,
+    "b": 19002.0,
+    "better": "lower",
+    "diff_pct": 2467.837837837838,
+    "key": "wait_ms",
+    "label": "DB wait time",
+    "unit": "ms"
+   },
+   {
+    "a": 30900.0,
+    "b": 30900.0,
+    "better": "lower",
+    "diff_pct": 0.0,
+    "key": "consistent_gets",
+    "label": "Consistent gets",
+    "unit": "count"
+   },
+   {
+    "a": 3300.0,
+    "b": 3310.0,
+    "better": "lower",
+    "diff_pct": 0.30303030303030304,
+    "key": "physical_reads",
+    "label": "Physical reads",
+    "unit": "count"
+   },
+   {
+    "a": 27033600.0,
+    "b": 27115520.0,
+    "better": "lower",
+    "diff_pct": 0.30303030303030304,
+    "key": "physical_read_bytes",
+    "label": "Physical read bytes",
+    "unit": "bytes"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "neutral",
+    "diff_pct": null,
+    "key": "offload_eligible_bytes",
+    "label": "Offload eligible",
+    "unit": "bytes"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "interconnect_bytes",
+    "label": "Interconnect bytes",
+    "unit": "bytes"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "higher",
+    "diff_pct": null,
+    "key": "offload_efficiency_pct",
+    "label": "Offload efficiency",
+    "unit": "pct"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "higher",
+    "diff_pct": null,
+    "key": "storage_index_saved_bytes",
+    "label": "Saved by storage index",
+    "unit": "bytes"
+   },
+   {
+    "a": 99.39393939393939,
+    "b": 16.012084592145015,
+    "better": "higher",
+    "diff_pct": -83.89028074570776,
+    "key": "flash_hit_pct",
+    "label": "Flash cache hit",
+    "unit": "pct"
+   },
+   {
+    "a": 0.22,
+    "b": 5.739577039274924,
+    "better": "lower",
+    "diff_pct": 2508.8986542158746,
+    "key": "single_block_ms",
+    "label": "Single-block read",
+    "unit": "ms"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "multiblock_ms",
+    "label": "Multiblock read",
+    "unit": "ms"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "smart_scan_avg_ms",
+    "label": "Smart scan wait (avg)",
+    "unit": "ms"
+   }
+  ],
+  "metrics": {
+   "a": {
+    "client_ms": 2.6,
+    "consistent_gets": 30900.0,
+    "cpu_ms": 50.0,
+    "db_time_ms": 790.0,
+    "elapsed_max_ms": 860,
+    "elapsed_min_ms": 820,
+    "elapsed_ms": 840,
+    "elapsed_spread_pct": 4.761904761904762,
+    "flash_hit_pct": 99.39393939393939,
+    "hard_parses": 0.0,
+    "interconnect_bytes": 0.0,
+    "logical_reads": 0.0,
+    "multiblock_ms": null,
+    "multiblock_reads": 0,
+    "offload_efficiency_pct": null,
+    "offload_eligible_bytes": 0.0,
+    "parse_ms": 0.0,
+    "physical_read_bytes": 27033600.0,
+    "physical_reads": 3300.0,
+    "read_requests": 3300.0,
+    "single_block_ms": 0.22,
+    "single_block_reads": 3300.0,
+    "smart_scan_avg_ms": null,
+    "smart_scan_returned_bytes": 0.0,
+    "smart_scan_wait_ms": 0.0,
+    "smart_scan_waits": 0,
+    "storage_index_saved_bytes": 0.0,
+    "wait_ms": 740.0
+   },
+   "b": {
+    "client_ms": 2.7,
+    "consistent_gets": 30900.0,
+    "cpu_ms": 48.0,
+    "db_time_ms": 19050.0,
+    "elapsed_max_ms": 19800,
+    "elapsed_min_ms": 18500,
+    "elapsed_ms": 19100,
+    "elapsed_spread_pct": 6.806282722513089,
+    "flash_hit_pct": 16.012084592145015,
+    "hard_parses": 0.0,
+    "interconnect_bytes": 0.0,
+    "logical_reads": 0.0,
+    "multiblock_ms": null,
+    "multiblock_reads": 0,
+    "offload_efficiency_pct": null,
+    "offload_eligible_bytes": 0.0,
+    "parse_ms": 0.0,
+    "physical_read_bytes": 27115520.0,
+    "physical_reads": 3310.0,
+    "read_requests": 3310.0,
+    "single_block_ms": 5.739577039274924,
+    "single_block_reads": 3310.0,
+    "smart_scan_avg_ms": null,
+    "smart_scan_returned_bytes": 0.0,
+    "smart_scan_wait_ms": 0.0,
+    "smart_scan_waits": 0,
+    "storage_index_saved_bytes": 0.0,
+    "wait_ms": 19002.0
+   }
+  },
+  "plan_hash_differs": false,
+  "plan_hash_values": {
+   "a": [
+    111
+   ],
+   "b": [
+    111
+   ]
+  },
+  "time_breakdown": {
+   "a": {
+    "Client / network": 2.6,
+    "DB CPU": 50.0,
+    "DB waits": 740.0
+   },
+   "b": {
+    "Client / network": 2.7,
+    "DB CPU": 48.0,
+    "DB waits": 19002.0
+   }
+  },
+  "wait_events": {
+   "a": [
+    726.0
+   ],
+   "b": [
+    18998.0
+   ],
+   "events": [
+    "cell single block physical read"
+   ]
+  }
+ },
+ "no_smart_scan_on_hd": {
+  "elapsed": {
+   "a": [
+    1100,
+    1150,
+    1120
+   ],
+   "b": [
+    7400,
+    8900,
+    7900
+   ]
+  },
+  "findings": [
+   {
+    "detail": "Median elapsed 7,900 ms on HD vs 1,120 ms on EF.",
+    "rule": "speed",
+    "severity": "headline",
+    "title": "HD is 7.1\u00d7 slower than EF"
+   },
+   {
+    "detail": "EF offloaded 9.28 GB; HD offloaded nothing. Check whether HD used buffered reads instead of direct path reads (table size vs _small_table_threshold, buffer cache size, cell_offload_processing, a different plan).",
+    "rule": "no_smart_scan",
+    "severity": "key",
+    "title": "Smart scan did not happen on HD"
+   },
+   {
+    "detail": "99% of read requests hit flash on EF vs 31% on HD.",
+    "rule": "flash_hit",
+    "severity": "info",
+    "title": "Flash cache hit ratios differ"
+   }
+  ],
+  "kpis": [
+   {
+    "a": 1120,
+    "b": 7900,
+    "better": "lower",
+    "diff_pct": 605.3571428571429,
+    "key": "elapsed_ms",
+    "label": "Elapsed (median)",
+    "unit": "ms"
+   },
+   {
+    "a": 620.0,
+    "b": 1900.0,
+    "better": "lower",
+    "diff_pct": 206.4516129032258,
+    "key": "cpu_ms",
+    "label": "DB CPU",
+    "unit": "ms"
+   },
+   {
+    "a": 470.0,
+    "b": 5980.0,
+    "better": "lower",
+    "diff_pct": 1172.340425531915,
+    "key": "wait_ms",
+    "label": "DB wait time",
+    "unit": "ms"
+   },
+   {
+    "a": 1216600.0,
+    "b": 1216600.0,
+    "better": "lower",
+    "diff_pct": 0.0,
+    "key": "consistent_gets",
+    "label": "Consistent gets",
+    "unit": "count"
+   },
+   {
+    "a": 1216600.0,
+    "b": 1216600.0,
+    "better": "lower",
+    "diff_pct": 0.0,
+    "key": "physical_reads",
+    "label": "Physical reads",
+    "unit": "count"
+   },
+   {
+    "a": 9966403584.0,
+    "b": 9966403584.0,
+    "better": "lower",
+    "diff_pct": 0.0,
+    "key": "physical_read_bytes",
+    "label": "Physical read bytes",
+    "unit": "bytes"
+   },
+   {
+    "a": 9966403584.0,
+    "b": 0.0,
+    "better": "neutral",
+    "diff_pct": -100.0,
+    "key": "offload_eligible_bytes",
+    "label": "Offload eligible",
+    "unit": "bytes"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "interconnect_bytes",
+    "label": "Interconnect bytes",
+    "unit": "bytes"
+   },
+   {
+    "a": 95.02140417234783,
+    "b": null,
+    "better": "higher",
+    "diff_pct": null,
+    "key": "offload_efficiency_pct",
+    "label": "Offload efficiency",
+    "unit": "pct"
+   },
+   {
+    "a": 2147483648.0,
+    "b": 0.0,
+    "better": "higher",
+    "diff_pct": -100.0,
+    "key": "storage_index_saved_bytes",
+    "label": "Saved by storage index",
+    "unit": "bytes"
+   },
+   {
+    "a": 99.47368421052632,
+    "b": 31.25,
+    "better": "higher",
+    "diff_pct": -68.58465608465607,
+    "key": "flash_hit_pct",
+    "label": "Flash cache hit",
+    "unit": "pct"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "single_block_ms",
+    "label": "Single-block read",
+    "unit": "ms"
+   },
+   {
+    "a": null,
+    "b": 0.6229166666666667,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "multiblock_ms",
+    "label": "Multiblock read",
+    "unit": "ms"
+   },
+   {
+    "a": 1.6785714285714286,
+    "b": null,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "smart_scan_avg_ms",
+    "label": "Smart scan wait (avg)",
+    "unit": "ms"
+   }
+  ],
+  "metrics": {
+   "a": {
+    "client_ms": 0.0,
+    "consistent_gets": 1216600.0,
+    "cpu_ms": 620.0,
+    "db_time_ms": 1090.0,
+    "elapsed_max_ms": 1150,
+    "elapsed_min_ms": 1100,
+    "elapsed_ms": 1120,
+    "elapsed_spread_pct": 4.464285714285714,
+    "flash_hit_pct": 99.47368421052632,
+    "hard_parses": 0.0,
+    "interconnect_bytes": 0.0,
+    "logical_reads": 0.0,
+    "multiblock_ms": null,
+    "multiblock_reads": 0,
+    "offload_efficiency_pct": 95.02140417234783,
+    "offload_eligible_bytes": 9966403584.0,
+    "parse_ms": 0.0,
+    "physical_read_bytes": 9966403584.0,
+    "physical_reads": 1216600.0,
+    "read_requests": 9500.0,
+    "single_block_ms": null,
+    "single_block_reads": 0,
+    "smart_scan_avg_ms": 1.6785714285714286,
+    "smart_scan_returned_bytes": 496186953.0,
+    "smart_scan_wait_ms": 470.0,
+    "smart_scan_waits": 280.0,
+    "storage_index_saved_bytes": 2147483648.0,
+    "wait_ms": 470.0
+   },
+   "b": {
+    "client_ms": 0.0,
+    "consistent_gets": 1216600.0,
+    "cpu_ms": 1900.0,
+    "db_time_ms": 7880.0,
+    "elapsed_max_ms": 8900,
+    "elapsed_min_ms": 7400,
+    "elapsed_ms": 7900,
+    "elapsed_spread_pct": 18.9873417721519,
+    "flash_hit_pct": 31.25,
+    "hard_parses": 0.0,
+    "interconnect_bytes": 0.0,
+    "logical_reads": 0.0,
+    "multiblock_ms": 0.6229166666666667,
+    "multiblock_reads": 9600.0,
+    "offload_efficiency_pct": null,
+    "offload_eligible_bytes": 0.0,
+    "parse_ms": 0.0,
+    "physical_read_bytes": 9966403584.0,
+    "physical_reads": 1216600.0,
+    "read_requests": 9600.0,
+    "single_block_ms": null,
+    "single_block_reads": 0,
+    "smart_scan_avg_ms": null,
+    "smart_scan_returned_bytes": 0.0,
+    "smart_scan_wait_ms": 0.0,
+    "smart_scan_waits": 0,
+    "storage_index_saved_bytes": 0.0,
+    "wait_ms": 5980.0
+   }
+  },
+  "plan_hash_differs": false,
+  "plan_hash_values": {
+   "a": [
+    222
+   ],
+   "b": [
+    222
+   ]
+  },
+  "time_breakdown": {
+   "a": {
+    "Client / network": 0.0,
+    "DB CPU": 620.0,
+    "DB waits": 470.0
+   },
+   "b": {
+    "Client / network": 0.0,
+    "DB CPU": 1900.0,
+    "DB waits": 5980.0
+   }
+  },
+  "wait_events": {
+   "a": [
+    0.0,
+    470.0
+   ],
+   "b": [
+    5980.0,
+    0.0
+   ],
+   "events": [
+    "cell multiblock physical read",
+    "cell smart table scan"
+   ]
+  }
+ },
+ "plan_differs": {
+  "elapsed": {
+   "a": [
+    500,
+    510,
+    505
+   ],
+   "b": [
+    900,
+    905,
+    910
+   ]
+  },
+  "findings": [
+   {
+    "detail": "Median elapsed 905 ms on HD vs 505 ms on EF.",
+    "rule": "speed",
+    "severity": "headline",
+    "title": "HD is 1.8\u00d7 slower than EF"
+   },
+   {
+    "detail": "Plan hash value 333 on EF vs 444 on HD. Differences below may come from the plan, not the storage.",
+    "rule": "plan_differs",
+    "severity": "warn",
+    "title": "The execution plans differ"
+   },
+   {
+    "detail": "Consistent gets 100,000 on EF vs 250,000 on HD. Check that the tables are the same size (Setup page) and the plans match.",
+    "rule": "different_work",
+    "severity": "warn",
+    "title": "The two sides do a different amount of work"
+   },
+   {
+    "detail": "DB CPU 860 ms of 905 ms: storage does not explain the difference; compare CPU models, clock speed and logical I/O.",
+    "rule": "cpu_bound",
+    "severity": "info",
+    "title": "Most of the time on HD is CPU"
+   }
+  ],
+  "kpis": [
+   {
+    "a": 505,
+    "b": 905,
+    "better": "lower",
+    "diff_pct": 79.20792079207921,
+    "key": "elapsed_ms",
+    "label": "Elapsed (median)",
+    "unit": "ms"
+   },
+   {
+    "a": 480.0,
+    "b": 860.0,
+    "better": "lower",
+    "diff_pct": 79.16666666666666,
+    "key": "cpu_ms",
+    "label": "DB CPU",
+    "unit": "ms"
+   },
+   {
+    "a": 20.0,
+    "b": 40.0,
+    "better": "lower",
+    "diff_pct": 100.0,
+    "key": "wait_ms",
+    "label": "DB wait time",
+    "unit": "ms"
+   },
+   {
+    "a": 100000.0,
+    "b": 250000.0,
+    "better": "lower",
+    "diff_pct": 150.0,
+    "key": "consistent_gets",
+    "label": "Consistent gets",
+    "unit": "count"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "physical_reads",
+    "label": "Physical reads",
+    "unit": "count"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "physical_read_bytes",
+    "label": "Physical read bytes",
+    "unit": "bytes"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "neutral",
+    "diff_pct": null,
+    "key": "offload_eligible_bytes",
+    "label": "Offload eligible",
+    "unit": "bytes"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "interconnect_bytes",
+    "label": "Interconnect bytes",
+    "unit": "bytes"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "higher",
+    "diff_pct": null,
+    "key": "offload_efficiency_pct",
+    "label": "Offload efficiency",
+    "unit": "pct"
+   },
+   {
+    "a": 0.0,
+    "b": 0.0,
+    "better": "higher",
+    "diff_pct": null,
+    "key": "storage_index_saved_bytes",
+    "label": "Saved by storage index",
+    "unit": "bytes"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "higher",
+    "diff_pct": null,
+    "key": "flash_hit_pct",
+    "label": "Flash cache hit",
+    "unit": "pct"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "single_block_ms",
+    "label": "Single-block read",
+    "unit": "ms"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "multiblock_ms",
+    "label": "Multiblock read",
+    "unit": "ms"
+   },
+   {
+    "a": null,
+    "b": null,
+    "better": "lower",
+    "diff_pct": null,
+    "key": "smart_scan_avg_ms",
+    "label": "Smart scan wait (avg)",
+    "unit": "ms"
+   }
+  ],
+  "metrics": {
+   "a": {
+    "client_ms": 0.0,
+    "consistent_gets": 100000.0,
+    "cpu_ms": 480.0,
+    "db_time_ms": 500.0,
+    "elapsed_max_ms": 510,
+    "elapsed_min_ms": 500,
+    "elapsed_ms": 505,
+    "elapsed_spread_pct": 1.9801980198019802,
+    "flash_hit_pct": null,
+    "hard_parses": 0.0,
+    "interconnect_bytes": 0.0,
+    "logical_reads": 0.0,
+    "multiblock_ms": null,
+    "multiblock_reads": 0,
+    "offload_efficiency_pct": null,
+    "offload_eligible_bytes": 0.0,
+    "parse_ms": 0.0,
+    "physical_read_bytes": 0.0,
+    "physical_reads": 0.0,
+    "read_requests": 0.0,
+    "single_block_ms": null,
+    "single_block_reads": 0,
+    "smart_scan_avg_ms": null,
+    "smart_scan_returned_bytes": 0.0,
+    "smart_scan_wait_ms": 0.0,
+    "smart_scan_waits": 0,
+    "storage_index_saved_bytes": 0.0,
+    "wait_ms": 20.0
+   },
+   "b": {
+    "client_ms": 0.0,
+    "consistent_gets": 250000.0,
+    "cpu_ms": 860.0,
+    "db_time_ms": 900.0,
+    "elapsed_max_ms": 910,
+    "elapsed_min_ms": 900,
+    "elapsed_ms": 905,
+    "elapsed_spread_pct": 1.1049723756906076,
+    "flash_hit_pct": null,
+    "hard_parses": 0.0,
+    "interconnect_bytes": 0.0,
+    "logical_reads": 0.0,
+    "multiblock_ms": null,
+    "multiblock_reads": 0,
+    "offload_efficiency_pct": null,
+    "offload_eligible_bytes": 0.0,
+    "parse_ms": 0.0,
+    "physical_read_bytes": 0.0,
+    "physical_reads": 0.0,
+    "read_requests": 0.0,
+    "single_block_ms": null,
+    "single_block_reads": 0,
+    "smart_scan_avg_ms": null,
+    "smart_scan_returned_bytes": 0.0,
+    "smart_scan_wait_ms": 0.0,
+    "smart_scan_waits": 0,
+    "storage_index_saved_bytes": 0.0,
+    "wait_ms": 40.0
+   }
+  },
+  "plan_hash_differs": true,
+  "plan_hash_values": {
+   "a": [
+    333
+   ],
+   "b": [
+    444
+   ]
+  },
+  "time_breakdown": {
+   "a": {
+    "Client / network": 0.0,
+    "DB CPU": 480.0,
+    "DB waits": 20.0
+   },
+   "b": {
+    "Client / network": 0.0,
+    "DB CPU": 860.0,
+    "DB waits": 40.0
+   }
+  },
+  "wait_events": {
+   "a": [],
+   "b": [],
+   "events": []
+  }
+ }
+}
