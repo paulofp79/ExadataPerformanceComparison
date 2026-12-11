@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { api, Status, TARGETS } from "../api/client";
+import { api, authApi, Status, TARGETS } from "../api/client";
 import { applyTheme, loadTheme, nextTheme, SIDE_NAME, ThemeChoice } from "../lib/theme";
 
 const THEME_LABEL: Record<ThemeChoice, string> = { system: "Auto", light: "Light", dark: "Dark" };
 
-export default function Header({ status }: { status: Status }) {
+export default function Header({ status, user }: { status: Status; user: string | null }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const loc = useLocation();
@@ -17,6 +17,10 @@ export default function Header({ status }: { status: Status }) {
       await qc.invalidateQueries({ queryKey: ["status"] });
       nav("/login");
     },
+  });
+  const signOut = useMutation({
+    mutationFn: () => authApi.logout(),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["auth"] }),
   });
   const anyConnected = TARGETS.some((t) => status.targets[t].connected);
 
@@ -69,6 +73,11 @@ export default function Header({ status }: { status: Status }) {
         {anyConnected && (
           <button className="ghost" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
             Disconnect
+          </button>
+        )}
+        {user && (
+          <button className="ghost" onClick={() => signOut.mutate()} title={`Signed in as ${user}`}>
+            Sign out {user}
           </button>
         )}
       </div>

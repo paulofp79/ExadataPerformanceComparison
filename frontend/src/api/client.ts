@@ -4,15 +4,25 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when the server answers 401: the app shows the sign-in page. */
+export const AUTH_REQUIRED = "exacompare:auth-required";
+
+export function csrfToken(): string {
+  const m = document.cookie.match(/(?:^|;\s*)exacmp_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET") headers["X-CSRF-Token"] = csrfToken();
   const res = await fetch(path, {
     method,
     headers,
     credentials: "same-origin",
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  if (res.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event(AUTH_REQUIRED));
   if (res.status === 204) return undefined as T;
   let data: any = null;
   try {
@@ -167,7 +177,82 @@ export interface Run {
   error: string | null;
   sql_text: string;
   sql_hash: string;
+  query_name?: string | null;
 }
+
+export interface SideMedian {
+  n: number;
+  median_ms: number | null;
+  min_ms: number | null;
+  max_ms: number | null;
+  spread_pct: number | null;
+  plan_hash_values: number[];
+}
+
+export interface RunRow extends Run {
+  sides: Record<Target, SideMedian>;
+  hd_vs_ef_pct: number | null;
+}
+
+export interface RunFilter {
+  q?: string;
+  status?: string;
+  query_id?: number;
+  since?: string;
+  until?: string;
+  demo?: boolean;
+  limit?: number;
+}
+
+export interface QueryRow {
+  id: number;
+  sql_hash: string;
+  sql_text: string;
+  name: string | null;
+  first_seen: string;
+  runs: number;
+  last_run: string;
+}
+
+export interface TrendPoint {
+  run_id: number;
+  created_at: string;
+  label: string | null;
+  status: RunStatus;
+  demo: boolean;
+  sides: Record<Target, SideMedian>;
+  hd_vs_ef_pct: number | null;
+  systems: Record<Target, Partial<TargetInfo>>;
+}
+
+export function queryString(f: object): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+export const historyApi = {
+  runs: (f: RunFilter) => request<{ runs: RunRow[]; active: number | null }>("GET", `/api/runs${queryString(f)}`),
+  queries: () => request<{ queries: QueryRow[] }>("GET", "/api/queries"),
+  trend: (id: number) => request<{ query: QueryRow; points: TrendPoint[] }>("GET", `/api/queries/${id}/trend`),
+  nameQuery: (id: number, name: string) => request<{ id: number; name: string | null }>("PATCH", `/api/queries/${id}`, { name }),
+  csvUrl: (id: number) => `/api/runs/${id}/export.csv`,
+  zipUrl: (ids: number[]) => `/api/export.zip?ids=${ids.join(",")}`,
+};
+
+export interface AuthState {
+  auth_enabled: boolean;
+  user: string | null;
+  tls: boolean;
+}
+
+export const authApi = {
+  state: () => request<AuthState>("GET", "/api/auth/state"),
+  login: (username: string, password: string) =>
+    request<{ user: string; csrf: string }>("POST", "/api/auth/login", { username, password }),
+  logout: () => request<{ user: null }>("POST", "/api/auth/logout"),
+};
 
 export interface RunDetail extends Run {
   iterations: Iteration[];

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
+from ..engine.history import with_medians
 from ..engine.runner import LIVE_STATS, RunRequest, summary
 from ..oracle.source import SourceError
 from .sse import event_stream
@@ -29,9 +30,15 @@ def start_run(req: RunRequest, request: Request):
 
 
 @router.get("/runs")
-def list_runs(request: Request, limit: int = 200):
-    runs = request.app.state.db.list_runs(min(max(limit, 1), 1000))
-    return {"runs": runs, "active": request.app.state.runs.active}
+def list_runs(request: Request, limit: int = 200, q: str | None = None, status: str | None = None,
+              query_id: int | None = None, since: str | None = None, until: str | None = None,
+              demo: bool | None = None):
+    """Newest first, with each side's median elapsed. Filters: q (SQL text, label or query name), status,
+    query_id, since/until (ISO date or timestamp, UTC), demo."""
+    db = request.app.state.db
+    runs = db.list_runs(min(max(limit, 1), 5000), q=(q or "").strip() or None, status=status or None,
+                        query_id=query_id, since=since or None, until=until or None, demo=demo)
+    return {"runs": with_medians(db, runs), "active": request.app.state.runs.active}
 
 
 @router.get("/runs/{run_id}")

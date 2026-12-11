@@ -5,8 +5,8 @@ and one with **hard disks (HD)**, and see exactly where the time goes on each: s
 wait events, smart scan and offload, flash cache, storage indexes, single-block and multiblock read latency, and
 the execution plans side by side.
 
-> **Status:** milestones 1 to 4 of 5. Connections, demo data, the run script, the Setup page, measured test runs and the Compare page work today. The pages
-> marked *(coming)* below arrive in the next milestones.
+> **Status:** all five milestones are built and tested on demo data: connections, Setup, measured test runs, Compare,
+> History with export and trend, and login + HTTPS for network access. Not yet tried against real EF and HD systems.
 
 | Milestone | Delivers | State |
 |---|---|---|
@@ -14,7 +14,7 @@ the execution plans side by side.
 | M2 | Run engine: fresh session per iteration, stat snapshots with calibration, live progress (SSE) | done |
 | M3 | Compare page: KPI tiles, charts, stat-delta table, plans, findings | done |
 | M4 | Setup: DDL generator and loader on EF, HD or both | done |
-| M5 | History, per-query trend, CSV/zip export, login + HTTPS for network access | coming |
+| M5 | History, per-query trend, CSV/zip export, login + HTTPS for network access | done |
 
 ## What you get
 
@@ -24,7 +24,7 @@ the execution plans side by side.
 | **Setup** | An editable DDL script for the test table and index (and, optionally, a schema-only owner with no password): row count, row size, compression (none, OLTP, HCC QUERY/ARCHIVE LOW/HIGH), `CELL_FLASH_CACHE` (DEFAULT/KEEP/NONE), load parallelism and statistics. Runs on EF, HD or both with live progress, then shows segment size and blocks per side and says whether the two sides match (size, rows, compression, flash cache setting). Setup and test runs never overlap. |
 | **Run** | SQL with binds and pre-run `ALTER SESSION` statements; iterations alternating EF and HD (EF,HD then HD,EF), warm-up rounds to discard, fetch all rows or wrap in `count(*)`, arraysize, the `GATHER_PLAN_STATISTICS` hint, optional buffer cache flush. Each iteration appears as it finishes, with its elapsed time, rows, consistent gets, physical reads, offload-eligible bytes, SQL_ID and plan hash; the running median per side and the HD vs EF difference update live, and a warning shows when the plan hash values differ. One run at a time. |
 | **Compare** | Any two measured sides: one run's EF vs HD (the default), or any run and side against any other. **Findings** first, rule-based, each with the numbers behind it: which side is slower and by how much, then why ("HD is slower because of cell single block physical read latency, not more I/O", "Smart scan did not happen on HD", "HD scans the same data more slowly", more physical reads, CPU-bound), then warnings (different plans, different amount of work, noisy iterations) and notes (storage index, flash cache). **KPI tiles** with both values and the % difference: elapsed median, DB CPU, DB wait time, consistent gets, physical reads and bytes, offload-eligible and interconnect bytes, offload efficiency, storage index savings, flash cache hit %, single-block, multiblock and smart scan latency. **Charts** (ECharts): elapsed per iteration with medians, where the time goes (DB CPU / DB waits / client) and wait events as stacked bars, read latency, and I/O and offload bytes. **Plans** side by side with a warning when the plan hash values differ. **All statistics**: every delta (statistics, time model, waits, `V$SQL` I/O) with median/min/max per side and the difference, a name filter that works like `LIKE` (`cell%flash%`, or plain text for `%text%`), sorting, and CSV export. |
-| **History** *(coming)* | Every run with its parameters, stats and plans; filter, pick any two to compare, export CSV or zip, and a per-query trend chart. |
+| **History** | Every run with each side's median elapsed time, the HD vs EF difference, the iteration count and the plan hash values (flagged when they differ). Filter by text (SQL, label or query name), query, status, date range, and real or demo data. Tick one run to compare its EF and HD, or two runs to compare EF vs EF, HD vs HD, or crosswise. **Export** one run as CSV (long format: every statistic, time model, wait and `V$SQL` delta per iteration) or the ticked runs as a zip (per run: `run.json` with the parameters and both systems as probed, `query.sql`, `iterations.csv`, `values.csv`, `calibration.csv`, and the plans). **Trend** charts one query's EF and HD medians run after run, so you see when the gap changed; give the query a name to find it again. |
 
 ## Install
 
@@ -58,14 +58,36 @@ The password goes only to this local server and is held in memory while you are 
 disk, to the SQLite file, to the logs, or stored in the browser. Recent connections (without passwords) are offered as
 one-click chips. **Open demo data** loads synthetic EF and HD systems so you can try every page without a database.
 
-The server listens on `127.0.0.1` only. From another machine, tunnel the port:
+By default the server listens on `127.0.0.1` only. From another machine, tunnel the port:
 `ssh -N -L 8050:127.0.0.1:8050 you@server`, then open `http://127.0.0.1:8050/`.
+
+### Network access
+
+Any other bind address turns on **login and HTTPS**, the same rules as EasyOracleWorkloadCreation:
+
+```bash
+.venv/bin/python -m app set-login                 # asks for a password (10+ characters); user 'admin'
+.venv/bin/python -m app set-login --user dba2     # more logins; run again to change a password
+.venv/bin/python -m app logins | delete-login NAME
+EXACOMPARE_HOST=0.0.0.0 bash exacompare.sh start  # https://<this host>:8050/
+```
+
+- Logins are ExaCompare logins, not database logins. They are created on the server only, stored as scrypt hashes in
+  the SQLite file, and use the same `EXACOMPARE_DB` as the server. The server refuses to start on a network address
+  until one exists.
+- A sign-in gives an HttpOnly, SameSite=Strict session cookie (8 hours idle, 24 hours at most; a restart signs
+  everyone out), and every change must carry the CSRF token. Five failed sign-ins from one address lock it out for a
+  minute.
+- HTTPS uses a self-signed certificate made once with `openssl` in `<data dir>/tls/` (the log prints its SHA-256
+  fingerprint to check in the browser), or your own with `EXACOMPARE_TLS_CERT` and `EXACOMPARE_TLS_KEY`.
+  `EXACOMPARE_TLS=off` is only for running behind a reverse proxy that terminates HTTPS.
+- Database passwords are handled exactly as on loopback: in server memory only while connected.
 
 Command-line options (all optional):
 
 | Option | Environment | Default | Meaning |
 |---|---|---|---|
-| `--host` | `EXACOMPARE_HOST` | `127.0.0.1` | Bind address. Network access (login + HTTPS) arrives in M5; until then only loopback is served. |
+| `--host` | `EXACOMPARE_HOST` | `127.0.0.1` | Bind address. Any non-loopback address turns on login and HTTPS (see Network access). |
 | `--port` | `EXACOMPARE_PORT` | `8050` | Port. |
 | | `EXACOMPARE_DB` | `~/.exacompare/exacompare.db` | SQLite file for saved connections and run history. |
 | `--demo` | | off | Start with the demo source on both sides. |
@@ -74,6 +96,9 @@ Command-line options (all optional):
 | `--lib-dir DIR` | | system path | Instant Client directory for `--thick`. |
 | `--timeout SECONDS` | | `600` | `call_timeout` for every Oracle round trip. |
 | `--pidfile FILE` | | | Written by `exacompare.sh`. |
+| | `EXACOMPARE_AUTH` | off | `on` requires a login even on `127.0.0.1`. |
+| | `EXACOMPARE_TLS` | `auto` | `auto` (HTTPS on a network address), `on`, or `off` (behind a proxy that adds HTTPS). |
+| | `EXACOMPARE_TLS_CERT`, `EXACOMPARE_TLS_KEY` | self-signed | Your own certificate and key (PEM). |
 
 At startup the log prints one banner line per target: user, DSN, mode, database and version, RAC instances, cells
 and cell version, and the access level (`full`, `partial` or `none`).

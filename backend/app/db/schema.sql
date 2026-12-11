@@ -102,3 +102,11 @@ CREATE TABLE IF NOT EXISTS job_events (
   payload_json TEXT NOT NULL,
   PRIMARY KEY (owner, seq)
 ) WITHOUT ROWID;
+
+-- Logins for network access (python -m app set-login). scrypt hashes of ExaCompare logins, never a
+-- database password. Schema version 2.
+CREATE TABLE IF NOT EXISTS logins (
+  username   TEXT PRIMARY KEY,
+  pw_hash    TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

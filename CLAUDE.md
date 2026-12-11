@@ -12,3 +12,6 @@
   fails when dist is stale.
 - EF is always `--ef` (#3B76E1) and HD always `--hd` (#E8833A), in every chart and badge.
 - `make test` (pytest + Vitest) must pass, and `make sim` must show every page working on demo data.
+- With login on, every `/api/` route needs a session and every change needs the CSRF header; only `/api/health`,
+  `/api/auth/state` and `/api/auth/login` are public. Keep it that way for new routes (`backend/tests/test_auth.py`).
+- Exports (`engine/history.py`) pass through the redactor too; `test_history.py` checks that no export holds the password.

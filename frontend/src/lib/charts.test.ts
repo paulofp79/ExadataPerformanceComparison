@@ -50,3 +50,19 @@ describe("chart options", () => {
     expect(l.series[1].data).toEqual([5]);
   });
 });
+
+describe("trendOption", () => {
+  it("draws EF and HD medians in their fixed colours, one point per run", async () => {
+    const { trendOption } = await import("./charts");
+    const side = (m: number | null) => ({ n: m == null ? 0 : 3, median_ms: m, min_ms: m, max_ms: m, spread_pct: 0, plan_hash_values: [] });
+    const pts = [
+      { run_id: 3, created_at: "2026-12-11T10:00:00+00:00", label: null, status: "ok", demo: true, sides: { ef: side(10), hd: side(40) }, hd_vs_ef_pct: 300, systems: { ef: {}, hd: {} } },
+      { run_id: 5, created_at: "2026-12-11T11:00:00+00:00", label: "after", status: "ok", demo: true, sides: { ef: side(11), hd: side(null) }, hd_vs_ef_pct: null, systems: { ef: {}, hd: {} } },
+    ] as any;
+    const o = trendOption(pts, { text: "#000", muted: "#666", grid: "#ddd" });
+    expect(o.xAxis.data).toEqual(["#3", "#5"]);
+    expect(o.series.map((s) => s.color)).toEqual(["#3B76E1", "#E8833A"]);
+    expect(o.series[1].data).toEqual([40, null]);
+    expect(o.tooltip.formatter([{ dataIndex: 1 }])).toContain("HD: no data");
+  });
+});

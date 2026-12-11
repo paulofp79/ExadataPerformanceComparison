@@ -49,3 +49,19 @@ def test_newer_schema_refused(tmp_path):
 def test_reopen_is_idempotent(tmp_path):
     Database(tmp_path / "x.db").close()
     Database(tmp_path / "x.db").close()
+
+
+def test_upgrade_from_schema_1_adds_logins(tmp_path):
+    import sqlite3
+    from app.db import SCHEMA_VERSION, Database
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript("CREATE TABLE queries (id INTEGER PRIMARY KEY, sql_hash TEXT NOT NULL UNIQUE, sql_text TEXT NOT NULL,"
+                      " name TEXT, first_seen TEXT NOT NULL); PRAGMA user_version = 1;")
+    old.close()
+    db = Database(path)
+    assert "logins" in db.tables()
+    assert db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 2
+    assert db.set_login("admin", "scrypt$x") is True and db.set_login("admin", "scrypt$y") is False
+    assert db.login_hash("admin") == "scrypt$y" and [r["username"] for r in db.list_logins()] == ["admin"]
+    db.close()

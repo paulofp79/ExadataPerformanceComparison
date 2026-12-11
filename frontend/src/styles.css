@@ -251,3 +251,44 @@ ol.stmts li.pending { color: var(--muted); }
 ol.stmts li.running .mono { color: var(--accent); }
 ol.stmts li.failed .muted { color: var(--bad); }
 @media (max-width: 900px) { .setup-grid, .stmt-grid { grid-template-columns: 1fr; } }
+
+/* history */
+a.btn { display: inline-block; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); text-decoration: none; font-size: 14px; }
+a.btn:hover { background: var(--surface-2); }
+.filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.filters label { margin-bottom: 0; }
+.filters label.grow { flex: 1 1 260px; }
+.filters select { max-width: 280px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-bottom: 10px; }
+.toolbar button.link { margin: 0; }
+.table-scroll { overflow-x: auto; }
+table.grid.history .sql-cell { max-width: 300px; }
+table.grid tr.ticked td { background: var(--surface-2); }
+.nowrap { white-space: nowrap; }
+.row-actions { display: inline-flex; gap: 10px; align-items: center; }
+.row-actions a { color: var(--accent); text-decoration: none; }
+.row-actions a:hover { text-decoration: underline; }
+.row-actions button.link { margin: 0; }
+button.link.danger { color: var(--bad); }
+td.worse, .worse { color: var(--bad); }
+td.better, .better { color: var(--ok); }
+th.ef-text { color: var(--ef); }
+th.hd-text { color: var(--hd); }
+.warn-text { color: var(--warn-text); }
+.small-pill { margin-left: 6px; padding: 1px 7px; font-size: 11px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.card-head button.link { margin: 0; }
+.trend-meta { margin-bottom: 8px; }
+.trend-meta button.link { margin: 0 0 6px; }
+.inline-form { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.inline-form input { flex: 0 1 360px; }
+.inline-form button.link { margin: 0; }
+.sql-preview { margin: 0; max-height: 90px; overflow: auto; font: 12px var(--mono); background: var(--surface-2);
+  padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; }
+
+/* sign in */
+.signin { max-width: 400px; margin: 10vh auto 0; }
+.signin form { display: flex; flex-direction: column; }
+.signin h1 { margin-top: 0; font-size: 20px; }
+.signin button.primary { margin-top: 4px; }

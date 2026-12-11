@@ -1,4 +1,4 @@
-import type { Comparison, Target } from "../api/client";
+import type { Comparison, Target, TrendPoint } from "../api/client";
 import { SIDE_COLOR } from "./theme";
 
 /** Second shade, used only when both sides of a comparison are the same system (two EF runs). */
@@ -150,5 +150,36 @@ export function latencyOption(c: Comparison, t: ChartTheme) {
       { name: c.b.name, type: "bar" as const, color: cb, data: keys.map(([k]) => val("b", k)),
         label: { show: true, position: "top" as const, color: t.muted, formatter: (p: { value: number }) => `${p.value}` } },
     ],
+  };
+}
+
+/** One point per run of the same SQL: each side's median elapsed, with min-max as a light band in the tooltip. */
+export function trendOption(points: TrendPoint[], t: ChartTheme) {
+  const x = points.map((p) => `#${p.run_id}`);
+  const side = (k: Target, name: string) => ({
+    name, type: "line" as const, color: SIDE_COLOR[k], symbolSize: 8, connectNulls: true,
+    data: points.map((p) => (p.sides[k].median_ms == null ? null : r2(p.sides[k].median_ms!))),
+  });
+  return {
+    ...base(t),
+    tooltip: {
+      trigger: "axis" as const,
+      formatter: (items: { dataIndex: number }[]) => {
+        const p = points[items[0]?.dataIndex ?? 0];
+        if (!p) return "";
+        const row = (k: Target, n: string) => {
+          const s = p.sides[k];
+          return s.median_ms == null ? `${n}: no data` :
+            `<span style="color:${SIDE_COLOR[k]}">●</span> ${n}: ${r2(s.median_ms)} ms (${r2(s.min_ms!)}–${r2(s.max_ms!)}, n=${s.n})` +
+            (s.plan_hash_values.length ? `, plan ${s.plan_hash_values.join("/")}` : "");
+        };
+        const diff = p.hd_vs_ef_pct == null ? "" : `<br/>HD vs EF: ${p.hd_vs_ef_pct > 0 ? "+" : ""}${p.hd_vs_ef_pct}%`;
+        return `Run #${p.run_id}${p.label ? ` · ${p.label}` : ""}<br/>${p.created_at.slice(0, 16).replace("T", " ")} UTC<br/>` +
+          `${row("ef", "EF")}<br/>${row("hd", "HD")}${diff}`;
+      },
+    },
+    xAxis: catAxis(t, x),
+    yAxis: valueAxis(t, "median ms", { min: 0 }),
+    series: [side("ef", "EF median"), side("hd", "HD median")],
   };
 }

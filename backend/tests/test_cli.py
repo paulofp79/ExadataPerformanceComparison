@@ -13,11 +13,6 @@ def test_lib_dir_needs_thick():
         parse_args(["--lib-dir", "/opt/ic"])
 
 
-def test_network_bind_refused_until_auth(capsys):
-    assert main(["--host", "0.0.0.0"]) == 2
-    assert "ssh -N -L" in capsys.readouterr().err
-
-
 def test_settings_env(monkeypatch, tmp_path):
     from app.config import load_settings
     monkeypatch.setenv("EXACOMPARE_DB", str(tmp_path / "a.db"))

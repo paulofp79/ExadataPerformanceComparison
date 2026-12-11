@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 # Columns a saved connection may carry. There is deliberately no password among them.
@@ -157,11 +157,91 @@ class Database:
             "SELECT r.*, q.sql_text, q.sql_hash FROM runs r JOIN queries q ON q.id = r.query_id WHERE r.id = ?",
             (run_id,)).fetchone())
 
-    def list_runs(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list_runs(self, limit: int = 200, *, q: str | None = None, status: str | None = None,
+                  query_id: int | None = None, since: str | None = None, until: str | None = None,
+                  demo: bool | None = None) -> list[dict[str, Any]]:
+        """Newest first. q matches the SQL text, the label or the query name (case-insensitive substring);
+        since/until compare with created_at (ISO dates or timestamps, UTC)."""
+        where, args = [], []
+        if q:
+            where.append("(instr(lower(q.sql_text), ?) > 0 OR instr(lower(coalesce(r.label, '')), ?) > 0"
+                         " OR instr(lower(coalesce(q.name, '')), ?) > 0)")
+            args += [q.lower()] * 3
+        if status:
+            where.append("r.status = ?"); args.append(status)
+        if query_id is not None:
+            where.append("r.query_id = ?"); args.append(query_id)
+        if since:
+            where.append("r.created_at >= ?"); args.append(since)
+        if until:
+            # a bare date means the whole day
+            where.append("r.created_at < ?"); args.append(until + "T99" if len(until) == 10 else until)
+        if demo is not None:
+            where.append("r.demo = ?"); args.append(1 if demo else 0)
         rows = self.conn.execute(
-            "SELECT r.*, q.sql_text, q.sql_hash FROM runs r JOIN queries q ON q.id = r.query_id"
-            " ORDER BY r.id DESC LIMIT ?", (limit,)).fetchall()
+            "SELECT r.*, q.sql_text, q.sql_hash, q.name AS query_name FROM runs r JOIN queries q ON q.id = r.query_id"
+            + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY r.id DESC LIMIT ?",
+            (*args, limit)).fetchall()
         return [self._run(r) for r in rows]
+
+    def measured_elapsed(self, run_ids: list[int]) -> dict[int, dict[str, list[float]]]:
+        """run id -> side -> elapsed_ms of its measured iterations (ok, not warm-up), in order."""
+        out: dict[int, dict[str, list[float]]] = {}
+        for chunk in range(0, len(run_ids), 500):
+            ids = run_ids[chunk:chunk + 500]
+            for r in self.conn.execute(
+                    f"SELECT run_id, target, elapsed_ms FROM iterations WHERE run_id IN ({','.join('?' * len(ids))})"
+                    " AND status = 'ok' AND warmup = 0 AND elapsed_ms IS NOT NULL ORDER BY run_id, seq", ids):
+                out.setdefault(r[0], {}).setdefault(r[1], []).append(r[2])
+        return out
+
+    def plan_hashes(self, run_ids: list[int]) -> dict[int, dict[str, list[int]]]:
+        out: dict[int, dict[str, list[int]]] = {}
+        for chunk in range(0, len(run_ids), 500):
+            ids = run_ids[chunk:chunk + 500]
+            for r in self.conn.execute(
+                    f"SELECT DISTINCT run_id, target, plan_hash_value FROM iterations WHERE run_id IN"
+                    f" ({','.join('?' * len(ids))}) AND plan_hash_value IS NOT NULL AND warmup = 0"
+                    " ORDER BY run_id, target, plan_hash_value", ids):
+                out.setdefault(r[0], {}).setdefault(r[1], []).append(r[2])
+        return out
+
+    # ---- queries (for the trend) ------------------------------------------------------------
+    def list_queries(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT q.id, q.sql_hash, q.sql_text, q.name, q.first_seen, count(r.id) AS runs,"
+            " max(r.created_at) AS last_run FROM queries q JOIN runs r ON r.query_id = q.id"
+            " GROUP BY q.id ORDER BY last_run DESC")]
+
+    def get_query(self, query_id: int) -> dict[str, Any] | None:
+        r = self.conn.execute("SELECT * FROM queries WHERE id = ?", (query_id,)).fetchone()
+        return dict(r) if r else None
+
+    def name_query(self, query_id: int, name: str | None) -> bool:
+        with self._lock:
+            return self.conn.execute("UPDATE queries SET name = ? WHERE id = ?",
+                                     (name or None, query_id)).rowcount > 0
+
+    # ---- logins (network access) ------------------------------------------------------------
+    def set_login(self, username: str, pw_hash: str) -> bool:
+        """Create or update; True when it was new."""
+        with self._lock:
+            new = self.login_hash(username) is None
+            self.conn.execute("INSERT INTO logins(username, pw_hash, updated_at) VALUES (?, ?, ?)"
+                              " ON CONFLICT(username) DO UPDATE SET pw_hash = excluded.pw_hash,"
+                              " updated_at = excluded.updated_at", (username, pw_hash, utcnow()))
+            return new
+
+    def login_hash(self, username: str) -> str | None:
+        r = self.conn.execute("SELECT pw_hash FROM logins WHERE username = ?", (username,)).fetchone()
+        return r[0] if r else None
+
+    def list_logins(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.conn.execute("SELECT username, updated_at FROM logins ORDER BY username")]
+
+    def delete_login(self, username: str) -> bool:
+        with self._lock:
+            return self.conn.execute("DELETE FROM logins WHERE username = ?", (username,)).rowcount > 0
 
     def delete_run(self, run_id: int) -> bool:
         with self._lock:

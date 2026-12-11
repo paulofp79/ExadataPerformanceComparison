@@ -30,15 +30,23 @@ export function useChartTheme(): ChartTheme {
   return theme;
 }
 
-export default function EChart({ option, height = 260, label }: { option: object; height?: number; label: string }) {
+export default function EChart({ option, height = 260, label, onClick }: {
+  option: object;
+  height?: number;
+  label: string;
+  onClick?: (p: { dataIndex: number; seriesIndex?: number }) => void;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
+  const click = useRef(onClick);
+  click.current = onClick;
 
   useEffect(() => {
     if (!el.current) return;
     chart.current = echarts.init(el.current, undefined, { renderer: "svg" });
     const ro = new ResizeObserver(() => chart.current?.resize());
     ro.observe(el.current);
+    chart.current.on("click", (p) => click.current?.(p as { dataIndex: number; seriesIndex?: number }));
     return () => {
       ro.disconnect();
       chart.current?.dispose();

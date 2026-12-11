@@ -31,12 +31,22 @@ case "$PORT" in ''|*[!0-9]*) echo "ERROR: port must be a number, e.g.: bash $0 $
 
 running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; }
 
-http_ok() {   # the app answers on its port
-  if command -v curl >/dev/null 2>&1; then
-    curl -s -m 3 "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1
-  else
-    "$PY" -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${PORT}/api/health', timeout=3)" 2>/dev/null
-  fi
+probe() {   # probe <scheme> <path>: print the body; HTTPS uses a self-signed certificate, so no verification
+  "$PY" -c "
+import ssl, sys, urllib.error, urllib.request
+try:
+    r = urllib.request.urlopen('$1://127.0.0.1:${PORT}$2', timeout=3, context=ssl._create_unverified_context())
+except urllib.error.HTTPError as e:   # e.g. 401 when login is on: the server answers, print its body
+    sys.stdout.write(e.read().decode()); sys.exit(0 if '$2' != '/api/health' else 1)
+sys.stdout.write(r.read().decode())" 2>/dev/null
+}
+
+SCHEME=""
+http_ok() {   # the app answers on its port (HTTPS when it listens on the network, else HTTP)
+  for s in http https; do
+    if probe "$s" /api/health >/dev/null; then SCHEME=$s; return 0; fi
+  done
+  return 1
 }
 
 port_busy() {
@@ -66,7 +76,7 @@ start() {
     if [ "$HOST" = "127.0.0.1" ]; then
       echo "Open: http://127.0.0.1:$PORT/   (from another machine: ssh -N -L $PORT:127.0.0.1:$PORT $(whoami)@$(hostname))"
     else
-      echo "Open: https://$(hostname):$PORT/"
+      echo "Open: $SCHEME://$(hostname):$PORT/   (login required; create one with: .venv/bin/python -m app set-login)"
     fi
     echo "Log : $LOG"
   else
@@ -93,13 +103,14 @@ status() {
     local pid conn; pid=$(cat "$PIDFILE")
     echo "ExaCompare: RUNNING on port $PORT (pid $pid, up $(ps -o etime= -p "$pid" | tr -d ' '))"
     if http_ok; then
-      conn=$("$PY" -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:${PORT}/api/status', timeout=3))
+      conn=$(probe "$SCHEME" /api/status | "$PY" -c "import json,sys; d=json.load(sys.stdin)
+if 'targets' not in d: print('(login required to see them)'); sys.exit()
 out=[]
 for t,v in d['targets'].items():
     i=v.get('info')
     out.append('%s %s' % (t.upper(), '%s@%s (%s %s, %s)' % (i['user'], i['dsn'], i['db_name'], i['version'], i['mode']) if i else 'not connected'))
 print('; '.join(out))" 2>/dev/null)
-      echo "Web       : answering on http://127.0.0.1:$PORT/"
+      echo "Web       : answering on $SCHEME://127.0.0.1:$PORT/"
       echo "Targets   : ${conn:-?}"
     else
       echo "Web       : NOT answering on port $PORT - see $LOG"
