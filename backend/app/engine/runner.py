@@ -87,6 +87,7 @@ class RunManager:
         self._active: int | None = None
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
+        self.busy = lambda: None          # set by the app: returns a reason when a setup job is running
 
     @property
     def active(self) -> int | None:
@@ -101,6 +102,8 @@ class RunManager:
         with self._lock:
             if self._active is not None:
                 raise RuntimeError(f"run {self._active} is still running")
+            if reason := self.busy():
+                raise RuntimeError(reason)
             qid = self.db.query_id(sqltext.sql_hash(req.sql), req.sql)
             params = req.model_dump(exclude={"sql", "label"})
             run_id = self.db.create_run(qid, params, {t: i.model_dump() for t, i in infos.items()},

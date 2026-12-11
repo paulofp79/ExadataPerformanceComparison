@@ -105,3 +105,24 @@ FLUSH_BUFFER_CACHE = "ALTER SYSTEM FLUSH BUFFER_CACHE"
 def plan_format(statistics_level: str | None, gather_stats: bool) -> str:
     """ALLSTATS LAST has actual rows only when row-source statistics were collected."""
     return "ALLSTATS LAST" if gather_stats or (statistics_level or "").upper() == "ALL" else "TYPICAL"
+
+
+# ---------------------------------------------------------------------------------------------------
+# Setup: segment size and block count, so both sides are known to hold the same table
+# ---------------------------------------------------------------------------------------------------
+TABLE_INFO = """
+SELECT num_rows, TO_CHAR(last_analyzed, 'YYYY-MM-DD HH24:MI:SS') AS last_analyzed, compression, compress_for,
+       cell_flash_cache
+  FROM all_tables WHERE owner = :o AND table_name = :t"""
+
+_SEG = """
+SELECT segment_name, segment_type, SUM(bytes) AS bytes, SUM(blocks) AS blocks
+  FROM {segs}
+ WHERE {own}(segment_name = :t
+        OR segment_name IN (SELECT index_name FROM all_indexes WHERE table_owner = :o AND table_name = :t))
+ GROUP BY segment_name, segment_type
+ ORDER BY CASE WHEN segment_type LIKE 'TABLE%' THEN 0 ELSE 1 END, segment_name"""
+
+SEGMENTS_DBA = _SEG.format(segs="dba_segments", own="owner = :o AND ")
+# Without DBA_SEGMENTS: only works when the connected user owns the table.
+SEGMENTS_USER = _SEG.format(segs="user_segments", own="USER = :o AND ")

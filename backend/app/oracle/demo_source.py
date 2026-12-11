@@ -16,7 +16,8 @@ from ..engine import sqltext
 from ..engine.sqltext import sql_hash
 from .oracle_source import warnings_for
 from .sql import plan_format as sql_plan_format
-from .source import ACCESS_CHECKS, CursorInfo, IterationRaw, IterationSpec, Target, TargetInfo
+from .source import (ACCESS_CHECKS, CursorInfo, IterationRaw, IterationSpec, Segment, SegmentInfo, SourceError,
+                     StatementCallback, Target, TargetInfo)
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class DemoSource:
         self.target = target
         self.profile = PROFILES[target]
         self.sleep_scale = sleep_scale   # demo iterations pause briefly so live progress is visible; 0 in tests
+        self.tables: dict[tuple[str, str], dict] = {}   # what demo Setup scripts created
 
     def probe(self) -> TargetInfo:
         p = self.profile
@@ -65,6 +67,12 @@ class DemoSource:
 
     def run_iteration(self, spec: IterationSpec) -> IterationRaw:
         return _run_iteration(self, spec)
+
+    def run_script(self, statements: list[str], on_statement: StatementCallback) -> None:
+        _run_script(self, statements, on_statement)
+
+    def segment_info(self, owner: str, table: str) -> SegmentInfo:
+        return _segment_info(self, owner, table)
 
     def cancel(self) -> None:
         pass
@@ -246,4 +254,80 @@ def _run_iteration(self: "DemoSource", spec: IterationSpec) -> IterationRaw:
     return IterationRaw(elapsed_ms=round(elapsed_ms, 3), rows=result_rows if spec.count_only else rows_out,
                         calibration=calib, after=after, cursor=cursor, plan_format=fmt, plan_text=plan,
                         notes=["buffer cache flushed on this instance"] if spec.flush_cache else [])
+
+
+# ---------------------------------------------------------------------------------------------------
+# Setup: a tiny interpreter for the generated script, so the Setup page works on demo data
+# ---------------------------------------------------------------------------------------------------
+_RATIO = {"NOCOMPRESS": 1.0, "ADVANCED": 0.55, "QUERY LOW": 0.3, "QUERY HIGH": 0.12, "ARCHIVE LOW": 0.1,
+          "ARCHIVE HIGH": 0.06}
+_NAME = r'"?(\w+)"?(?:\."?(\w+)"?)?'
+
+
+def _owner_table(m: re.Match, default_owner: str = "EXACMP") -> tuple[str, str]:
+    a, b = m.group(1).upper(), (m.group(2) or "").upper()
+    return (a, b) if b else (default_owner, a)
+
+
+def _run_script(self: "DemoSource", statements: list[str], on_statement: StatementCallback) -> None:
+    for i, stmt in enumerate(statements):
+        if not on_statement(i, "started"):
+            raise SourceError("cancelled")
+        u = " ".join(stmt.split()).upper()
+        rowcount = 0
+        pause = 0.15
+        if m := re.search(r"DROP TABLE " + _NAME, u):
+            self.tables.pop(_owner_table(m), None)
+        elif m := re.match(r"CREATE TABLE " + _NAME, u):
+            key = _owner_table(m)
+            comp = next((k for k in ("QUERY LOW", "QUERY HIGH", "ARCHIVE LOW", "ARCHIVE HIGH", "ADVANCED")
+                         if f"COMPRESS FOR {k}" in u or (k == "ADVANCED" and "COMPRESS ADVANCED" in u)), "NOCOMPRESS")
+            pad = re.search(r"PAD VARCHAR2\((\d+)\)", u)
+            fc = re.search(r"CELL_FLASH_CACHE (\w+)", u)
+            self.tables[key] = {"rows": 0, "pad": int(pad.group(1)) if pad else 100, "compression": comp,
+                                "flash": fc.group(1) if fc else "DEFAULT", "indexes": [], "analyzed": False}
+        elif m := re.match(r"INSERT .*?INTO " + _NAME, u):
+            t = self.tables.get(_owner_table(m))
+            n = re.search(r"ROWNUM <= (\d+)", u)
+            if t is None:
+                raise SourceError("ORA-00942: table or view does not exist")
+            rowcount = int(n.group(1)) if n else 1000
+            t["rows"] += rowcount
+            pause = 1.6 if self.target == "ef" else 2.6
+        elif m := re.match(r"CREATE INDEX " + _NAME + r" ON " + _NAME, u):
+            idx_owner, idx = _owner_table(m)
+            t = self.tables.get((m.group(3).upper(), (m.group(4) or "").upper()) if m.group(4)
+                                else ("EXACMP", m.group(3).upper()))
+            if t is not None:
+                t["indexes"].append(idx)
+            pause = 0.6
+        elif "GATHER_TABLE_STATS" in u:
+            tn = re.search(r"TABNAME => '(\w+)'", u)
+            on = re.search(r"OWNNAME => '(\w+)'", u)
+            if tn and on and (on.group(1), tn.group(1)) in self.tables:
+                self.tables[(on.group(1), tn.group(1))]["analyzed"] = True
+            pause = 0.8
+        if self.sleep_scale:
+            time.sleep(pause * self.sleep_scale)
+        if not on_statement(i, "done", pause * 1000.0, rowcount):
+            raise SourceError("cancelled")
+
+
+def _segment_info(self: "DemoSource", owner: str, table: str) -> SegmentInfo:
+    t = self.tables.get((owner.upper(), table.upper()))
+    if t is None:
+        return SegmentInfo(owner=owner, table=table, exists=False)
+    row_bytes = t["pad"] + 32
+    blocks = max(8.0, float(int(t["rows"] * row_bytes * _RATIO[t["compression"]] / (BLOCK * 0.9) / 8 + 1) * 8))
+    segs = [Segment(name=table.upper(), type="TABLE", bytes=blocks * BLOCK, blocks=blocks)]
+    for idx in t["indexes"]:
+        ib = max(8.0, float(int(t["rows"] * 22 / (BLOCK * 0.9) / 8 + 1) * 8))
+        segs.append(Segment(name=idx, type="INDEX", bytes=ib * BLOCK, blocks=ib))
+    comp = t["compression"]
+    return SegmentInfo(
+        owner=owner, table=table, exists=True, num_rows=float(t["rows"]) if t["analyzed"] else None,
+        last_analyzed="2026-01-01 00:00:00" if t["analyzed"] else None,
+        compression="DISABLED" if comp == "NOCOMPRESS" else "ENABLED",
+        compress_for=None if comp == "NOCOMPRESS" else comp, cell_flash_cache=t["flash"], segments=segs,
+        total_bytes=sum(x.bytes for x in segs), total_blocks=sum(x.blocks for x in segs), table_blocks=blocks)
 

@@ -3,7 +3,7 @@ DemoSource for synthetic EF / HD numbers. The API and the engine only ever talk 
 """
 from __future__ import annotations
 
-from typing import Literal, Protocol, runtime_checkable
+from typing import Callable, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
@@ -68,6 +68,10 @@ class Source(Protocol):
 
     def run_iteration(self, spec: "IterationSpec") -> "IterationRaw": ...
 
+    def run_script(self, statements: list[str], on_statement: "StatementCallback") -> None: ...
+
+    def segment_info(self, owner: str, table: str) -> "SegmentInfo": ...
+
     def cancel(self) -> None: ...
 
     def close(self) -> None: ...
@@ -120,3 +124,32 @@ class IterationRaw(BaseModel):
     plan_format: str | None = None
     plan_text: str | None = None
     notes: list[str] = []
+
+
+# ---------------------------------------------------------------------------------------------------
+# Setup (milestone 4)
+# ---------------------------------------------------------------------------------------------------
+class Segment(BaseModel):
+    name: str
+    type: str
+    bytes: float
+    blocks: float
+
+
+class SegmentInfo(BaseModel):
+    owner: str
+    table: str
+    exists: bool
+    num_rows: float | None = None
+    last_analyzed: str | None = None
+    compression: str | None = None
+    compress_for: str | None = None
+    cell_flash_cache: str | None = None
+    segments: list[Segment] = []
+    total_bytes: float = 0
+    total_blocks: float = 0
+    table_blocks: float = 0
+
+
+# on_statement(index, phase 'started' | 'done', elapsed_ms, rowcount) -> False to stop
+StatementCallback = Callable[..., bool]

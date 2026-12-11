@@ -8,6 +8,7 @@ import Login from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
 import Run from "./pages/Run";
 import RunDetail from "./pages/RunDetail";
+import Setup from "./pages/Setup";
 
 export default function App() {
   const status = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 30_000 });
@@ -32,7 +33,7 @@ export default function App() {
           ) : (
             <>
               <Route path="/" element={<Home status={s} />} />
-              <Route path="/setup" element={<Placeholder title="Setup" milestone="M4" />} />
+              <Route path="/setup" element={<Setup status={s} />} />
               <Route path="/run" element={<Run status={s} />} />
               <Route path="/runs/:id" element={<RunDetail />} />
               <Route path="/compare" element={<Compare />} />

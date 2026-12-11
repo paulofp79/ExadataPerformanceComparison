@@ -5,7 +5,7 @@ and one with **hard disks (HD)**, and see exactly where the time goes on each: s
 wait events, smart scan and offload, flash cache, storage indexes, single-block and multiblock read latency, and
 the execution plans side by side.
 
-> **Status:** milestones 1 to 3 of 5. Connections, demo data, the run script, measured test runs and the Compare page work today. The pages
+> **Status:** milestones 1 to 4 of 5. Connections, demo data, the run script, the Setup page, measured test runs and the Compare page work today. The pages
 > marked *(coming)* below arrive in the next milestones.
 
 | Milestone | Delivers | State |
@@ -13,7 +13,7 @@ the execution plans side by side.
 | M1 | Package, SQLite, CLI and `exacompare.sh`, demo source, connections and login page | done |
 | M2 | Run engine: fresh session per iteration, stat snapshots with calibration, live progress (SSE) | done |
 | M3 | Compare page: KPI tiles, charts, stat-delta table, plans, findings | done |
-| M4 | Setup: DDL generator and loader on EF, HD or both | coming |
+| M4 | Setup: DDL generator and loader on EF, HD or both | done |
 | M5 | History, per-query trend, CSV/zip export, login + HTTPS for network access | coming |
 
 ## What you get
@@ -21,7 +21,7 @@ the execution plans side by side.
 | Page | Shows |
 |---|---|
 | **Connect** | Two cards, EF and HD. **Test** shows the DB version, instance and host, RAC instance count, storage cell count, cell model and cell software version (`V$CELL`, `V$CELL_CONFIG`), `statistics_level`, and whether the user can read `V$MYSTAT`, `V$STATNAME`, `V$SESSTAT`, `V$SESS_TIME_MODEL`, `V$SESSION_EVENT`, `V$SQL` and `DBMS_XPLAN.DISPLAY_CURSOR`, and has `ALTER SYSTEM` for the cache flush. The header badge shows what is connected; **Disconnect** returns here without a restart. |
-| **Setup** *(coming)* | An editable DDL script for the test user, table and indexes: row count, row size, compression (none, OLTP, HCC QUERY/ARCHIVE LOW/HIGH), `CELL_FLASH_CACHE` (DEFAULT/KEEP/NONE), load parallelism and statistics. Runs on EF, HD or both with live progress, then shows segment size and blocks per side. |
+| **Setup** | An editable DDL script for the test table and index (and, optionally, a schema-only owner with no password): row count, row size, compression (none, OLTP, HCC QUERY/ARCHIVE LOW/HIGH), `CELL_FLASH_CACHE` (DEFAULT/KEEP/NONE), load parallelism and statistics. Runs on EF, HD or both with live progress, then shows segment size and blocks per side and says whether the two sides match (size, rows, compression, flash cache setting). Setup and test runs never overlap. |
 | **Run** | SQL with binds and pre-run `ALTER SESSION` statements; iterations alternating EF and HD (EF,HD then HD,EF), warm-up rounds to discard, fetch all rows or wrap in `count(*)`, arraysize, the `GATHER_PLAN_STATISTICS` hint, optional buffer cache flush. Each iteration appears as it finishes, with its elapsed time, rows, consistent gets, physical reads, offload-eligible bytes, SQL_ID and plan hash; the running median per side and the HD vs EF difference update live, and a warning shows when the plan hash values differ. One run at a time. |
 | **Compare** | Any two measured sides: one run's EF vs HD (the default), or any run and side against any other. **Findings** first, rule-based, each with the numbers behind it: which side is slower and by how much, then why ("HD is slower because of cell single block physical read latency, not more I/O", "Smart scan did not happen on HD", "HD scans the same data more slowly", more physical reads, CPU-bound), then warnings (different plans, different amount of work, noisy iterations) and notes (storage index, flash cache). **KPI tiles** with both values and the % difference: elapsed median, DB CPU, DB wait time, consistent gets, physical reads and bytes, offload-eligible and interconnect bytes, offload efficiency, storage index savings, flash cache hit %, single-block, multiblock and smart scan latency. **Charts** (ECharts): elapsed per iteration with medians, where the time goes (DB CPU / DB waits / client) and wait events as stacked bars, read latency, and I/O and offload bytes. **Plans** side by side with a warning when the plan hash values differ. **All statistics**: every delta (statistics, time model, waits, `V$SQL` I/O) with median/min/max per side and the difference, a name filter that works like `LIKE` (`cell%flash%`, or plain text for `%text%`), sorting, and CSV export. |
 | **History** *(coming)* | Every run with its parameters, stats and plans; filter, pick any two to compare, export CSV or zip, and a per-query trend chart. |
@@ -89,6 +89,9 @@ Create the test user on **both** systems with [`sql/grants.sql`](sql/grants.sql)
 | The cursor's I/O columns and its plan | `SELECT` on `V_$SQL`, `V_$SESSION`, `V_$SQL_PLAN`, `V_$SQL_PLAN_STATISTICS_ALL` |
 | Login card details | `SELECT` on `GV_$INSTANCE`, `V_$CELL`, `V_$CELL_CONFIG`, `V_$PARAMETER` |
 | All of the above at once | `SELECT_CATALOG_ROLE` or `SELECT ANY DICTIONARY` |
+| Setup page: segment sizes per side | `SELECT` on `DBA_SEGMENTS` (without it, only tables the connected user owns are shown, from `USER_SEGMENTS`); `ALL_TABLES` and `ALL_INDEXES` need no grant |
+| Setup page: a table in another schema | `CREATE ANY TABLE`, `CREATE ANY INDEX`, `DROP ANY TABLE`, `ANALYZE ANY` and quota for the owner, or run the script as that owner |
+| Setup page: create the owner as a schema-only account (optional, 18c+) | `CREATE USER` |
 | Flushing the buffer cache (optional) | `ALTER SYSTEM`. It affects every session on the instance: use it on test systems only. |
 
 None of these views need the Diagnostics or Tuning Pack.

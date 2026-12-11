@@ -13,11 +13,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
-from .api import compare, connections, runs, status
+from .api import compare, connections, runs, setup, status
 from .config import FRONTEND_DIST, Settings, load_settings
 from .db import Database
 from .engine.events import EventHub
 from .engine.runner import RunManager
+from .engine.setup import SetupManager
 from .engine.targets import SourceFactory, TargetRegistry, oracle_factory
 from .oracle.source import SourceError
 from .redact import REDACTOR
@@ -35,8 +36,13 @@ def create_app(settings: Settings | None = None, source_factory: SourceFactory =
         app.state.db = db
         app.state.hub = EventHub(db)
         app.state.runs = RunManager(db, app.state.targets, app.state.hub)
-        if (n := db.interrupt_running()):
-            log.warning("%d run(s) were left running by a previous process: marked interrupted", n)
+        app.state.setup = SetupManager(db, app.state.targets, app.state.hub,
+                                       busy=lambda: f"run {app.state.runs.active} is running"
+                                       if app.state.runs.active is not None else None)
+        app.state.runs.busy = lambda: (f"setup job {app.state.setup.active} is running"
+                                       if app.state.setup.active is not None else None)
+        if (n := db.interrupt_running() + db.interrupt_jobs()):
+            log.warning("%d run(s) or setup job(s) were left running by a previous process: marked interrupted", n)
         if settings.demo and not app.state.targets.ready:
             app.state.targets.load_demo()
         log.info("ExaCompare %s, data %s", __version__, settings.db_path)
@@ -46,6 +52,9 @@ def create_app(settings: Settings | None = None, source_factory: SourceFactory =
         if app.state.runs.active is not None:
             app.state.runs.cancel(app.state.runs.active)
             app.state.runs.wait(10)
+        if app.state.setup.active is not None:
+            app.state.setup.cancel(app.state.setup.active)
+            app.state.setup.wait(10)
         app.state.targets.disconnect()
         db.close()
 
@@ -85,6 +94,7 @@ def create_app(settings: Settings | None = None, source_factory: SourceFactory =
     app.include_router(connections.router)
     app.include_router(runs.router)
     app.include_router(compare.router)
+    app.include_router(setup.router)
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str):

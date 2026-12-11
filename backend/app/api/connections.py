@@ -51,11 +51,11 @@ def connect(target: str, params: ConnectParams, request: Request):
 
 
 def _stop_active_run(request: Request) -> None:
-    """Disconnecting under a running test would break it: cancel it first."""
-    runs = request.app.state.runs
-    if runs.active is not None:
-        runs.cancel(runs.active)
-        runs.wait(15)
+    """Disconnecting under a running test or setup job would break it: cancel it first."""
+    for mgr in (request.app.state.runs, request.app.state.setup):
+        if mgr.active is not None:
+            mgr.cancel(mgr.active)
+            mgr.wait(15)
 
 
 @router.delete("/connections/{target}", status_code=204)

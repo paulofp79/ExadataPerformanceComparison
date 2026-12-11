@@ -218,6 +218,39 @@ class Database:
         return [dict(r) for r in self.conn.execute(
             "SELECT * FROM plans WHERE run_id = ? ORDER BY target, plan_hash_value", (run_id,))]
 
+    # ---- setup jobs -----------------------------------------------------------------------
+    def create_job(self, targets: str, options: dict, ddl: str) -> int:
+        with self._lock:
+            return self.conn.execute(
+                "INSERT INTO setup_jobs(created_at, targets, options_json, ddl, status) VALUES (?, ?, ?, ?, 'running')",
+                (utcnow(), targets, json.dumps(options), ddl)).lastrowid
+
+    def finish_job(self, job_id: int, status: str, result: dict) -> None:
+        with self._lock:
+            self.conn.execute("UPDATE setup_jobs SET status = ?, result_json = ?, finished_at = ? WHERE id = ?",
+                              (status, json.dumps(result), utcnow(), job_id))
+
+    def interrupt_jobs(self) -> int:
+        with self._lock:
+            return self.conn.execute("UPDATE setup_jobs SET status = 'interrupted', finished_at = ? "
+                                     "WHERE status = 'running'", (utcnow(),)).rowcount
+
+    @staticmethod
+    def _job(row: sqlite3.Row | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        d = dict(row)
+        d["options"] = json.loads(d.pop("options_json"))
+        d["result"] = json.loads(d.pop("result_json")) if d["result_json"] else None
+        return d
+
+    def get_job(self, job_id: int) -> dict[str, Any] | None:
+        return self._job(self.conn.execute("SELECT * FROM setup_jobs WHERE id = ?", (job_id,)).fetchone())
+
+    def list_jobs(self, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self.conn.execute("SELECT * FROM setup_jobs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [self._job(r) for r in rows]
+
     # ---- event replay ---------------------------------------------------------------------
     def add_event(self, owner: str, seq: int, payload: dict) -> None:
         with self._lock:

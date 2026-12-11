@@ -70,6 +70,7 @@ def test_cell_versions_and_xplan_check():
 class FakeCursor:
     def __init__(self, conn):
         self.conn, self.description, self._rows, self.arraysize, self.prefetchrows = conn, None, [], 100, 2
+        self.rowcount = 0
 
     def __enter__(self):
         return self
@@ -118,6 +119,9 @@ class FakeConn:
     def cursor(self):
         return FakeCursor(self)
 
+    def commit(self):
+        self.log.append(("<conn.commit>", None))
+
     def close(self):
         self.closed = True
 
@@ -161,3 +165,44 @@ def test_run_iteration_count_only(monkeypatch):
     o = canned_oracle().run_iteration(IterationSpec(run_id=1, seq=1, sql="select * from t", count_only=True))
     assert any(s.startswith("/* EXACMP:1:1 */ SELECT COUNT(*) FROM (") for s, _ in conn.log)
     assert o.rows == 42    # the count, not the number of rows fetched
+
+
+
+def test_setup_shapes_match(monkeypatch):
+    import oracledb
+
+    from app.engine.setup import SetupOptions, generate_ddl, split_script
+    conn = FakeConn()
+    monkeypatch.setattr(oracledb, "connect", lambda **kw: conn)
+    stmts = split_script(generate_ddl(SetupOptions(rows=5000)))
+    seen_o, seen_d = [], []
+    o = canned_oracle()
+    o.run_script(stmts, lambda i, phase, *a: seen_o.append((i, phase)) or True)
+    d = DemoSource("ef", sleep_scale=0)
+    d.run_script(stmts, lambda i, phase, *a: seen_d.append((i, phase)) or True)
+    assert seen_o == seen_d and len(seen_o) == 2 * len(stmts)
+    assert [x for x, _ in conn.log] == [*stmts, "<conn.commit>"] and conn.closed
+
+    answers = {Q.TABLE_INFO: [{"num_rows": 5000, "last_analyzed": "2026-12-11 10:00:00", "compression": "DISABLED",
+                               "compress_for": None, "cell_flash_cache": "DEFAULT"}],
+               Q.SEGMENTS_DBA: [{"segment_name": "T_EXACMP", "segment_type": "TABLE", "bytes": 8 * 8192 * 20,
+                                 "blocks": 160},
+                                {"segment_name": "T_EXACMP_IX1", "segment_type": "INDEX", "bytes": 8 * 8192, "blocks": 8}]}
+    o._query = lambda sql, binds=None, action="q": answers[sql]
+    so, sd = o.segment_info("EXACMP", "T_EXACMP"), d.segment_info("EXACMP", "T_EXACMP")
+    assert set(so.model_dump()) == set(sd.model_dump())
+    assert (so.table_blocks, so.total_blocks, so.num_rows) == (160, 168, 5000)
+    assert [x.type for x in so.segments] == [x.type for x in sd.segments] == ["TABLE", "INDEX"]
+
+
+def test_run_script_stops_on_cancel(monkeypatch):
+    import oracledb
+    import pytest
+
+    from app.oracle.source import SourceError
+    conn = FakeConn()
+    monkeypatch.setattr(oracledb, "connect", lambda **kw: conn)
+    with pytest.raises(SourceError, match="cancelled"):
+        canned_oracle().run_script(["CREATE TABLE a (x NUMBER)", "CREATE TABLE b (x NUMBER)"],
+                                   lambda i, phase, *a: not (i == 0 and phase == "done"))
+    assert [x for x, _ in conn.log] == ["CREATE TABLE a (x NUMBER)"] and conn.closed

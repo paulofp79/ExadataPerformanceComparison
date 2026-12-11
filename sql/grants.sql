@@ -35,6 +35,13 @@ GRANT SELECT ON sys.gv_$instance            TO &test_user;
 GRANT SELECT ON sys.v_$cell                 TO &test_user;
 GRANT SELECT ON sys.v_$cell_config          TO &test_user;
 GRANT SELECT ON sys.v_$parameter            TO &test_user;
+-- Setup page: segment size and blocks per side (falls back to USER_SEGMENTS without it)
+GRANT SELECT ON sys.dba_segments            TO &test_user;
+
+-- ---- optional: Setup page creating the table in ANOTHER schema --------------------------------------
+-- GRANT CREATE ANY TABLE, CREATE ANY INDEX, DROP ANY TABLE, ANALYZE ANY TO &test_user;
+-- ---- optional: Setup page creating that schema as a schema-only account (NO AUTHENTICATION, 18c+) --
+-- GRANT CREATE USER TO &test_user;
 
 -- ---- optional: "flush the buffer cache before each iteration" -------------------------------------
 -- ALTER SYSTEM FLUSH BUFFER_CACHE affects every session on the instance. Grant it only on test systems.

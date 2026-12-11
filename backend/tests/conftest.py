@@ -22,6 +22,7 @@ class FakeOracleSource:
         if params.password == "wrong":
             raise oracledb.DatabaseError(f"ORA-01017: invalid username/password; logon denied ({params.password})")
         self.target, self.params, self.closed = target, params, False
+        self._demo = DemoSource(target, sleep_scale=0)
         FakeOracleSource.opened.append(self)
 
     def probe(self) -> TargetInfo:
@@ -33,7 +34,17 @@ class FakeOracleSource:
     def run_iteration(self, spec):
         if "boom" in spec.sql:
             raise oracledb.DatabaseError(f"ORA-00942: table or view does not exist ({self.params.password})")
-        return DemoSource(self.target, sleep_scale=0).run_iteration(spec)
+        return self._demo.run_iteration(spec)
+
+    def run_script(self, statements, on_statement):
+        for i, stmt in enumerate(statements):
+            if "BOOM" in stmt.upper() and self.target == "hd":
+                on_statement(i, "started")
+                raise oracledb.DatabaseError(f"ORA-01031: insufficient privileges ({self.params.password})")
+        self._demo.run_script(statements, on_statement)
+
+    def segment_info(self, owner, table):
+        return self._demo.segment_info(owner, table)
 
     def cancel(self) -> None:
         pass
@@ -73,3 +84,22 @@ def wait_run(client, run_id, timeout=20.0):
             return r
         time.sleep(0.02)
     raise AssertionError("run did not finish")
+
+
+def wait_job(client, job_id, timeout=20.0):
+    import time
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        j = client.get(f"/api/setup/jobs/{job_id}").json()
+        if j["status"] != "running":
+            return j
+        time.sleep(0.02)
+    raise AssertionError("setup job did not finish")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_redactor():
+    """The redactor is process-wide; a short password from one test would mask text in the next."""
+    from app.redact import REDACTOR
+    REDACTOR._secrets = []
+    yield

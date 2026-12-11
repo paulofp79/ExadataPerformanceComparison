@@ -15,8 +15,8 @@ import oracledb
 
 from ..engine import sqltext
 from . import sql as Q
-from .source import (ACCESS_CHECKS, ConnectParams, CursorInfo, IterationRaw, IterationSpec, SourceError, Target,
-                     TargetInfo)
+from .source import (ACCESS_CHECKS, ConnectParams, CursorInfo, IterationRaw, IterationSpec, Segment, SegmentInfo,
+                     SourceError, StatementCallback, Target, TargetInfo)
 
 log = logging.getLogger("exacompare.oracle")
 
@@ -223,6 +223,42 @@ class OracleSource:
             except Exception:  # noqa: BLE001
                 pass
 
+    # ------------------------------------------------------------------ setup
+    def run_script(self, statements: list[str], on_statement: StatementCallback) -> None:
+        """All statements in one fresh session (ALTER SESSION ENABLE PARALLEL DML must stick). No call
+        timeout: a 100 GB load can take a while; Cancel interrupts it."""
+        try:
+            conn = oracledb.connect(**self._params)
+        except OSError as exc:
+            raise SourceError(f"Cannot reach {self.dsn}: {exc.strerror or exc}") from exc
+        self._current = conn
+        try:
+            conn.module, conn.action, conn.client_info = "ExaCompare", "setup", f"ExaCompare {self.target.upper()}"
+            with conn.cursor() as cur:
+                for i, stmt in enumerate(statements):
+                    if not on_statement(i, "started"):
+                        raise SourceError("cancelled")
+                    t0 = time.perf_counter()
+                    cur.execute(stmt)
+                    if not on_statement(i, "done", (time.perf_counter() - t0) * 1000.0, cur.rowcount):
+                        raise SourceError("cancelled")
+            conn.commit()
+        finally:
+            self._current = None
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def segment_info(self, owner: str, table: str) -> SegmentInfo:
+        binds = {"o": owner, "t": table}
+        t = self._query(Q.TABLE_INFO, binds, action="segments")
+        try:
+            segs = self._query(Q.SEGMENTS_DBA, binds, action="segments")
+        except oracledb.DatabaseError:
+            segs = self._query(Q.SEGMENTS_USER, binds, action="segments")
+        return segment_info_from(owner, table, t[0] if t else None, segs)
+
     def cancel(self) -> None:
         conn = getattr(self, "_current", None)
         if conn is not None:
@@ -245,3 +281,15 @@ def warnings_for(info: TargetInfo) -> list[str]:
     if not info.access.get("alter_system"):
         w.append("No ALTER SYSTEM: the buffer cache flush option is not available.")
     return w
+
+
+def segment_info_from(owner: str, table: str, t: dict | None, segs: list[dict]) -> SegmentInfo:
+    seg = [Segment(name=r["segment_name"], type=r["segment_type"], bytes=float(r["bytes"] or 0),
+                   blocks=float(r["blocks"] or 0)) for r in segs]
+    return SegmentInfo(
+        owner=owner, table=table, exists=t is not None or bool(seg),
+        num_rows=float(t["num_rows"]) if t and t["num_rows"] is not None else None,
+        last_analyzed=t["last_analyzed"] if t else None, compression=t["compression"] if t else None,
+        compress_for=t["compress_for"] if t else None, cell_flash_cache=t["cell_flash_cache"] if t else None,
+        segments=seg, total_bytes=sum(x.bytes for x in seg), total_blocks=sum(x.blocks for x in seg),
+        table_blocks=sum(x.blocks for x in seg if x.type.startswith("TABLE")))

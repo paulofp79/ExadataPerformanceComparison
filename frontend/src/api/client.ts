@@ -259,3 +259,65 @@ export const compareApi = {
   stats: (a: SideRef, b: SideRef) =>
     request<{ rows: StatRow[] }>("GET", `/api/compare/stats?a=${sideParam(a)}&b=${sideParam(b)}`),
 };
+
+// ---- setup ------------------------------------------------------------------------------------
+export interface SetupOptions {
+  owner: string;
+  create_owner: boolean;
+  drop_existing: boolean;
+  tablespace: string;
+  table: string;
+  rows: number;
+  row_size: number;
+  compression: "none" | "oltp" | "query_low" | "query_high" | "archive_low" | "archive_high";
+  cell_flash_cache: "DEFAULT" | "KEEP" | "NONE";
+  parallel: number;
+  index_c1: boolean;
+  gather_stats: boolean;
+}
+
+export interface SegmentInfo {
+  owner: string;
+  table: string;
+  exists: boolean;
+  num_rows: number | null;
+  last_analyzed: string | null;
+  compression: string | null;
+  compress_for: string | null;
+  cell_flash_cache: string | null;
+  segments: { name: string; type: string; bytes: number; blocks: number }[];
+  total_bytes: number;
+  total_blocks: number;
+  table_blocks: number;
+}
+
+export interface SideResult {
+  status: "running" | "ok" | "failed" | "cancelled";
+  done: number;
+  error: string | null;
+  segments: SegmentInfo | null;
+  segments_error?: string;
+}
+
+export interface SetupJob {
+  id: number;
+  created_at: string;
+  finished_at: string | null;
+  targets: "ef" | "hd" | "both";
+  options: Record<string, unknown>;
+  ddl: string;
+  status: "running" | "ok" | "failed" | "cancelled" | "interrupted";
+  result: Partial<Record<Target, SideResult>> | null;
+}
+
+export const setupApi = {
+  ddl: (o: SetupOptions) => request<{ ddl: string; statements: number }>("POST", "/api/setup/ddl", o),
+  start: (b: { targets: "ef" | "hd" | "both"; ddl: string; owner: string; table: string; options: SetupOptions }) =>
+    request<{ id: number }>("POST", "/api/setup/jobs", b),
+  jobs: () => request<{ jobs: SetupJob[]; active: number | null }>("GET", "/api/setup/jobs"),
+  job: (id: number) => request<SetupJob>("GET", `/api/setup/jobs/${id}`),
+  cancel: (id: number) => request<{ cancelling: boolean }>("POST", `/api/setup/jobs/${id}/cancel`),
+  segments: (owner: string, table: string) =>
+    request<{ segments: Partial<Record<Target, SegmentInfo>> }>(
+      "GET", `/api/setup/segments?owner=${encodeURIComponent(owner)}&table=${encodeURIComponent(table)}`),
+};
