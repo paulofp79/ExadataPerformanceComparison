@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 import { api, ConnectBody, SavedConnection, Target, TargetInfo } from "../api/client";
+import { withoutCredentials } from "../lib/format";
 import { SIDE_LONG } from "../lib/theme";
 import TargetDetails from "./TargetDetails";
 
@@ -18,7 +19,8 @@ export default function TargetCard({ target, connected }: { target: Target; conn
   const connect = useMutation({
     mutationFn: () => api.connect(target, body()),
     onSuccess: async () => {
-      setForm((f) => ({ ...f, password: "" }));   // the browser keeps no password once connected
+      // the browser keeps no password once connected, also one pasted as user/password@dsn
+      setForm((f) => ({ ...f, ...withoutCredentials(f.user, f.dsn), password: "" }));
       setTested(null);
       await qc.invalidateQueries({ queryKey: ["status"] });
       await qc.invalidateQueries({ queryKey: ["saved", target] });

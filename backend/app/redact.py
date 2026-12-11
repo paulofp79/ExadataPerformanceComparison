@@ -1,6 +1,7 @@
 """Secret redaction for everything that leaves the process: logs, errors, SSE events, API responses.
 
-Passwords are registered here when a target connects and are masked wherever they appear.
+Passwords are registered here while a connection (or a connection attempt) holds them and are masked wherever they
+appear. Registration is counted, so the same password on EF and HD stays masked until both let it go.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ class Redactor:
     def __init__(self, secrets: Iterable[str] = ()):
         self._lock = threading.Lock()
         self._secrets: list[str] = []
+        self._counts: dict[str, int] = {}
         for s in secrets:
             self.add(s)
 
@@ -23,8 +25,25 @@ class Redactor:
         if not secret:
             return
         with self._lock:
+            self._counts[secret] = self._counts.get(secret, 0) + 1
             if secret not in self._secrets:
                 self._secrets = sorted([*self._secrets, secret], key=len, reverse=True)
+
+    def remove(self, secret: str | None) -> None:
+        """Release one add(); the secret leaves memory when nothing holds it any more."""
+        if not secret:
+            return
+        with self._lock:
+            n = self._counts.get(secret, 0) - 1
+            if n > 0:
+                self._counts[secret] = n
+                return
+            self._counts.pop(secret, None)
+            self._secrets = [s for s in self._secrets if s != secret]
+
+    def clear(self) -> None:
+        with self._lock:
+            self._secrets, self._counts = [], {}
 
     def __bool__(self) -> bool:
         return bool(self._secrets)

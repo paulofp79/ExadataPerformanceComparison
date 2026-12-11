@@ -14,7 +14,7 @@ TARGET_LABEL = {"ef": "EF (all-flash)", "hd": "HD (hard disk)"}
 # Views and packages the measurement reads, in the order shown on the login cards.
 ACCESS_CHECKS: tuple[str, ...] = (
     "v$mystat", "v$statname", "v$sesstat", "v$sess_time_model", "v$session_event", "v$sql",
-    "dbms_xplan", "v$cell", "alter_system",
+    "dbms_xplan", "v$cell", "v$cell_config", "alter_system",
 )
 
 
@@ -55,7 +55,7 @@ class TargetInfo(BaseModel):
     @property
     def access_level(self) -> str:
         """'full' (everything the measurement needs), 'partial' or 'none'."""
-        core = [self.access.get(k, False) for k in ACCESS_CHECKS if k not in ("alter_system", "v$cell")]
+        core = [self.access.get(k, False) for k in ACCESS_CHECKS if k not in ("alter_system", "v$cell", "v$cell_config")]
         return "full" if all(core) else ("partial" if any(core) else "none")
 
 

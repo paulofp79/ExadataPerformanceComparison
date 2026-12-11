@@ -26,3 +26,14 @@ def test_logging_filter_masks_args_and_exceptions(caplog):
             logger.exception("failed")
     assert "hunter2" not in caplog.text
     assert MASK in caplog.text
+
+
+def test_remove_is_counted():
+    r = Redactor()
+    r.add("same-pw"); r.add("same-pw")          # EF and HD with the same password
+    r.remove("same-pw")
+    assert r.text("same-pw") == MASK            # still held by the other side
+    r.remove("same-pw")
+    assert r.text("same-pw") == "same-pw" and not r
+    r.remove("same-pw"); r.remove(None)         # extra releases are harmless
+    assert not r

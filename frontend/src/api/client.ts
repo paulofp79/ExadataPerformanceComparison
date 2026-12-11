@@ -49,7 +49,8 @@ export const ACCESS_LABELS: Record<string, string> = {
   "v$session_event": "V$SESSION_EVENT",
   "v$sql": "V$SQL",
   dbms_xplan: "DBMS_XPLAN.DISPLAY_CURSOR",
-  "v$cell": "V$CELL / V$CELL_CONFIG",
+  "v$cell": "V$CELL",
+  "v$cell_config": "V$CELL_CONFIG (cell model and version)",
   alter_system: "ALTER SYSTEM (cache flush)",
 };
 

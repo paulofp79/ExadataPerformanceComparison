@@ -33,6 +33,7 @@ VIEW_PROBES = {
     "v$session_event": "SELECT 1 FROM v$session_event WHERE ROWNUM = 1",
     "v$sql": "SELECT 1 FROM v$sql WHERE ROWNUM = 1",
     "v$cell": "SELECT 1 FROM v$cell WHERE ROWNUM = 1",
+    "v$cell_config": "SELECT 1 FROM v$cell_config WHERE ROWNUM = 1",
 }
 
 _RELEASE = re.compile(r"<releaseVersion>\s*([^<\s]+)\s*</releaseVersion>", re.I)

@@ -206,3 +206,12 @@ def test_run_script_stops_on_cancel(monkeypatch):
         canned_oracle().run_script(["CREATE TABLE a (x NUMBER)", "CREATE TABLE b (x NUMBER)"],
                                    lambda i, phase, *a: not (i == 0 and phase == "done"))
     assert [x for x, _ in conn.log] == ["CREATE TABLE a (x NUMBER)"] and conn.closed
+
+
+def test_probe_reports_v_cell_config_separately():
+    info = canned_oracle(denied=(Q.VIEW_PROBES["v$cell_config"], Q.CELL_CONFIG)).probe()
+    assert info.access["v$cell"] and not info.access["v$cell_config"]
+    assert info.cells == 3 and info.cell_version is None and info.cell_model is None
+    assert any("V$CELL_CONFIG" in w for w in info.warnings)
+    assert info.access_level == "full"          # the measurement itself does not need it
+    assert DemoSource("ef").probe().access["v$cell_config"]

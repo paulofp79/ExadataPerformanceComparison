@@ -149,7 +149,7 @@ class OracleSource:
 
         rac = self._try(Q.RAC_INSTANCES)
         cells = self._try(Q.CELL_COUNT) if access["v$cell"] else None
-        conf = self._try(Q.CELL_CONFIG) if access["v$cell"] else None
+        conf = self._try(Q.CELL_CONFIG) if access["v$cell_config"] else None
         stl = self._try(Q.STATISTICS_LEVEL)
         info = TargetInfo(
             target=self.target, mode="oracle", user=self.user, dsn=self.dsn, sysdba=self.sysdba,
@@ -275,6 +275,9 @@ def warnings_for(info: TargetInfo) -> list[str]:
         w.append("Cannot read: " + ", ".join(missing) + ". See sql/grants.sql.")
     if info.cells == 0:
         w.append("No storage cells visible in V$CELL: not an Exadata, or no access to V$CELL.")
+    elif not info.access.get("v$cell_config", True):
+        w.append("No access to V$CELL_CONFIG: the cell model and software version are unknown "
+                 "(GRANT SELECT ON sys.v_$cell_config, see sql/grants.sql).")
     if (info.statistics_level or "").upper() != "ALL":
         w.append("statistics_level is not ALL: plans show estimates only unless the GATHER_PLAN_STATISTICS "
                  "hint option is on.")

@@ -7,7 +7,7 @@ from typing import Callable
 
 from ..config import Settings
 from ..oracle.demo_source import DemoSource
-from ..oracle.source import TARGETS, ConnectParams, Source, Target, TargetInfo
+from ..oracle.source import TARGETS, ConnectParams, Source, SourceError, Target, TargetInfo
 from ..redact import REDACTOR, Redactor
 
 log = logging.getLogger("exacompare")
@@ -36,34 +36,48 @@ class TargetRegistry:
         self._lock = threading.Lock()
         self._sources: dict[Target, Source] = {}
         self._info: dict[Target, TargetInfo] = {}
+        self._secrets: dict[Target, tuple[str | None, ...]] = {}   # what each connected source registered
 
     # ---- connect ----------------------------------------------------------------------------
-    def _open(self, target: Target, params: ConnectParams) -> tuple[Source, TargetInfo]:
-        self.redactor.add(params.password)
-        self.redactor.add(params.wallet_password)
-        src = self.factory(target, params, self.settings)
+    def _release(self, secrets: tuple[str | None, ...]) -> None:
+        for s in secrets:
+            self.redactor.remove(s)
+
+    def _open(self, target: Target, params: ConnectParams) -> tuple[Source, TargetInfo, tuple[str | None, ...]]:
+        secrets = (params.password, params.wallet_password)
+        for s in secrets:
+            self.redactor.add(s)
+        src = None
         try:
-            return src, src.probe()
-        except Exception:
-            src.close()
-            raise
+            src = self.factory(target, params, self.settings)
+            return src, src.probe(), secrets
+        except Exception as exc:
+            if src is not None:
+                src.close()
+            # mask the message while the password is still registered, then let the password go
+            msg = self.redactor.text(str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__)
+            self._release(secrets)
+            raise SourceError(msg) from None
 
     def test(self, target: Target, params: ConnectParams) -> TargetInfo:
-        src, info = self._open(target, params)
+        src, info, secrets = self._open(target, params)
         src.close()
+        self._release(secrets)
         return info
 
     def connect(self, target: Target, params: ConnectParams) -> TargetInfo:
-        src, info = self._open(target, params)
+        src, info, secrets = self._open(target, params)
         with self._lock:
             old = self._sources.get(target)
+            old_secrets = self._secrets.pop(target, ())
             # a demo pair is all-or-nothing: connecting a real side drops the demo
             if any(s.mode == "demo" for s in self._sources.values()):
                 old = None
                 self._close_all_locked()
-            self._sources[target], self._info[target] = src, info
+            self._sources[target], self._info[target], self._secrets[target] = src, info, secrets
         if old is not None:
             old.close()
+        self._release(old_secrets)
         log.info("connected %s", banner_line(info))
         return info
 
@@ -82,8 +96,11 @@ class TargetRegistry:
     def _close_all_locked(self) -> None:
         for s in self._sources.values():
             s.close()
+        for secrets in self._secrets.values():
+            self._release(secrets)
         self._sources.clear()
         self._info.clear()
+        self._secrets.clear()
 
     def disconnect(self, target: Target | None = None) -> None:
         with self._lock:
@@ -92,10 +109,12 @@ class TargetRegistry:
                 return
             src = self._sources.pop(target, None)
             self._info.pop(target, None)
+            secrets = self._secrets.pop(target, ())
             if src is not None and src.mode == "demo":   # the demo pair goes together
                 self._close_all_locked()
         if src is not None:
             src.close()
+        self._release(secrets)
 
     # ---- state ------------------------------------------------------------------------------
     def get(self, target: Target) -> Source | None:

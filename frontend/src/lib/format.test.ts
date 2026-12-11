@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellsText, fmtBytes, fmtMs, fmtNum, fmtPct, pctDiff, racText, splitLogin } from "./format";
+import { cellsText, fmtBytes, fmtMs, fmtNum, fmtPct, pctDiff, racText, splitLogin, withoutCredentials } from "./format";
 
 describe("format", () => {
   it("describes cells and RAC", () => {
@@ -36,5 +36,21 @@ describe("number formats", () => {
     expect(pctDiff(0, 5)).toBeNull();
     expect(fmtPct(250)).toBe("+250%");
     expect(fmtPct(-12.345)).toBe("-12.3%");
+  });
+});
+
+describe("withoutCredentials", () => {
+  it("drops a password pasted into the connect string", () => {
+    expect(withoutCredentials("", "exacmp/Secret1@exa01-scan:1521/svc")).toEqual({ user: "exacmp", dsn: "exa01-scan:1521/svc" });
+    expect(withoutCredentials("other", "exacmp/Secret1@h:1521/s")).toEqual({ user: "other", dsn: "h:1521/s" });
+  });
+  it("drops a password pasted into the user box", () => {
+    expect(withoutCredentials("exacmp/Secret1@h:1521/s", "")).toEqual({ user: "exacmp", dsn: "h:1521/s" });
+    expect(withoutCredentials("exacmp/Secret1", "h:1521/s")).toEqual({ user: "exacmp", dsn: "h:1521/s" });
+  });
+  it("leaves plain values and descriptors alone", () => {
+    expect(withoutCredentials("exacmp", "h:1521/s")).toEqual({ user: "exacmp", dsn: "h:1521/s" });
+    const desc = "(DESCRIPTION=(ADDRESS=(HOST=h)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=s)))";
+    expect(withoutCredentials("u", desc)).toEqual({ user: "u", dsn: desc });
   });
 });

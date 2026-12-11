@@ -101,5 +101,5 @@ def wait_job(client, job_id, timeout=20.0):
 def _fresh_redactor():
     """The redactor is process-wide; a short password from one test would mask text in the next."""
     from app.redact import REDACTOR
-    REDACTOR._secrets = []
+    REDACTOR.clear()
     yield

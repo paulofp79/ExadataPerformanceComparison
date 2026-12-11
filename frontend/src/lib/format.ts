@@ -23,6 +23,19 @@ export function splitLogin(user: string, dsn: string): { user: string; dsn: stri
   return { user: user.trim(), dsn: d };
 }
 
+/** The user and connect string with any pasted password removed (user/password@dsn in either box), for the form
+ *  after a connection: the browser keeps no password. */
+export function withoutCredentials(user: string, dsn: string): { user: string; dsn: string } {
+  let { user: u, dsn: d } = splitLogin(user, dsn);
+  if (!d && u.includes("@")) {
+    const at = u.indexOf("@");
+    d = u.slice(at + 1);
+    u = u.slice(0, at);
+  }
+  if (u.includes("/")) u = u.slice(0, u.indexOf("/"));
+  return { user: u, dsn: d };
+}
+
 export function fmtMs(ms: number | null | undefined): string {
   if (ms == null || Number.isNaN(ms)) return "—";
   if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)} min`;

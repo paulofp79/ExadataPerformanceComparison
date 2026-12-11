@@ -33,3 +33,24 @@ def test_password_in_oracle_error_is_masked(client):
     r = client.post("/api/connections/hd/test", json={"dsn": "h/s", "user": "u", "password": "wrong"})
     assert r.status_code == 400 and "ORA-01017" in r.json()["error"]
     assert "wrong" not in r.json()["error"]
+
+
+def test_passwords_leave_memory_with_the_connection(client):
+    from app.redact import REDACTOR
+    body = {"dsn": "exa01-scan:1521/svc", "user": "exacmp", "password": SECRET}
+    assert client.post("/api/connections/ef/test", json=body).status_code == 200
+    assert not REDACTOR                                      # a test holds the password only while it runs
+    client.post("/api/connections/ef", json=body)
+    client.post("/api/connections/hd", json=body)            # same password on both sides
+    assert SECRET in REDACTOR._secrets
+    client.delete("/api/connections/ef")
+    assert SECRET in REDACTOR._secrets                       # HD still uses it
+    client.delete("/api/connections/hd")
+    assert not REDACTOR
+
+
+def test_failed_connect_masks_then_forgets(client):
+    from app.redact import REDACTOR
+    r = client.post("/api/connections/hd", json={"dsn": "h/s", "user": "u", "password": "wrong"})
+    assert r.status_code == 400 and "ORA-01017" in r.json()["error"] and "(wrong)" not in r.text
+    assert not REDACTOR
