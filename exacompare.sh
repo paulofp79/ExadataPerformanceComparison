@@ -29,7 +29,63 @@ LOG="$RUN/exacompare_${PORT}.log"
 
 case "$PORT" in ''|*[!0-9]*) echo "ERROR: port must be a number, e.g.: bash $0 $CMD 8060" >&2; exit 1 ;; esac
 
-running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; }
+# Who listens on the port: "pid<TAB>cwd<TAB>command", from /proc (no ss/lsof needed; root sees every process).
+listener() {
+  local py=python3; [ -x "$PY" ] && py=$PY
+  "$py" - "$PORT" <<'PYEOF' 2>/dev/null
+import glob, os, sys
+port = int(sys.argv[1])
+inodes = set()
+for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+    try:
+        for line in open(f).read().splitlines()[1:]:
+            p = line.split()
+            if p[3] == "0A" and int(p[1].rsplit(":", 1)[1], 16) == port:   # 0A = LISTEN
+                inodes.add(p[9])
+    except OSError:
+        pass
+for fd in glob.glob("/proc/[0-9]*/fd/*"):
+    try:
+        link = os.readlink(fd)
+    except OSError:
+        continue
+    if link.startswith("socket:[") and link[8:-1] in inodes:
+        pid = fd.split("/")[2]
+        try:
+            cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            cmd, cwd = "?", "?"
+        print(f"{pid}\t{cwd}\t{cmd}")
+        break
+PYEOF
+}
+
+# ExaCompare answers /api/health with "exacompare" (or, before that field existed, is "python -m app" run from backend/)
+is_exacompare() {   # is_exacompare <cwd> <command>
+  case "$2" in *"-m app"*) ;; *) return 1 ;; esac
+  [ "$1" = "$DIR/backend" ] && return 0
+  for s in http https; do probe "$s" /api/health | grep -q '"version"' && return 0; done
+  return 1
+}
+
+alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }   # zombies count as gone
+
+PID=""
+running() {   # sets PID; adopts an ExaCompare started without this script's PID file (e.g. after the file was lost)
+  if [ -f "$PIDFILE" ] && alive "$(cat "$PIDFILE" 2>/dev/null)"; then PID=$(cat "$PIDFILE"); return 0; fi
+  local l pid cwd cmd
+  l=$(listener) || true
+  [ -n "$l" ] || return 1
+  IFS=$'\t' read -r pid cwd cmd <<< "$l"
+  if is_exacompare "$cwd" "$cmd"; then
+    PID=$pid; mkdir -p "$RUN"; echo "$PID" > "$PIDFILE"
+    ADOPTED="(found listening on port $PORT; its PID file was missing)"
+    return 0
+  fi
+  return 1
+}
+ADOPTED=""
 
 probe() {   # probe <scheme> <path>: print the body; HTTPS uses a self-signed certificate, so no verification
   "$PY" -c "
@@ -59,8 +115,15 @@ PYEOF
 
 start() {
   [ -x "$PY" ] || { echo "ERROR: $PY not found - create the virtualenv first:"; echo "  cd $DIR && make venv"; exit 1; }
-  if running; then echo "ExaCompare is already running on port $PORT (pid $(cat "$PIDFILE"))."; exit 0; fi
-  if port_busy; then echo "ERROR: port $PORT is already used by another program. Pick another port: bash $0 start <port>"; exit 1; fi
+  if running; then
+    echo "ExaCompare is already running on port $PORT (pid $PID) $ADOPTED"
+    echo "To restart it with new options: bash $0 restart $PORT ${EXTRA[*]:-}"; exit 0
+  fi
+  if port_busy; then
+    local l; l=$(listener) || true
+    echo "ERROR: port $PORT is already used by another program${l:+: pid ${l%%$'\t'*} (${l##*$'\t'})}."
+    echo "Pick another port: bash $0 start <port>"; exit 1
+  fi
   mkdir -p "$RUN"
   echo "=== $(date '+%Y-%m-%d %H:%M:%S') start: python -m app --host $HOST --port $PORT ${EXTRA[*]:-}" >> "$LOG"
   # Database passwords are never passed here: log in from the browser (or use --demo)
@@ -88,11 +151,16 @@ start() {
 }
 
 stop() {
-  if ! running; then echo "ExaCompare is not running on port $PORT."; rm -f "$PIDFILE"; return 0; fi
-  local pid; pid=$(cat "$PIDFILE")
+  if ! running; then
+    echo "ExaCompare is not running on port $PORT."; rm -f "$PIDFILE"
+    local l; l=$(listener) || true
+    [ -n "$l" ] && echo "(port $PORT is used by another program: pid ${l%%$'\t'*}, ${l##*$'\t'})"
+    return 0
+  fi
+  local pid=$PID
   kill -TERM "$pid"
-  for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-  if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null; echo "ExaCompare (pid $pid) did not stop in 10 s - killed."
+  for _ in $(seq 1 20); do alive "$pid" || break; sleep 0.5; done
+  if alive "$pid"; then kill -KILL "$pid" 2>/dev/null; echo "ExaCompare (pid $pid) did not stop in 10 s - killed."
   else echo "ExaCompare stopped (pid $pid, port $PORT)."; fi
   echo "=== $(date '+%Y-%m-%d %H:%M:%S') stop" >> "$LOG"
   rm -f "$PIDFILE"
@@ -100,8 +168,8 @@ stop() {
 
 status() {
   if running; then
-    local pid conn; pid=$(cat "$PIDFILE")
-    echo "ExaCompare: RUNNING on port $PORT (pid $pid, up $(ps -o etime= -p "$pid" | tr -d ' '))"
+    local pid=$PID conn
+    echo "ExaCompare: RUNNING on port $PORT (pid $pid, up $(ps -o etime= -p "$pid" | tr -d ' ')) $ADOPTED"
     if http_ok; then
       conn=$(probe "$SCHEME" /api/status | "$PY" -c "import json,sys; d=json.load(sys.stdin)
 if 'targets' not in d: print('(login required to see them)'); sys.exit()
@@ -119,6 +187,8 @@ print('; '.join(out))" 2>/dev/null)
   else
     echo "ExaCompare: STOPPED (port $PORT)"
     rm -f "$PIDFILE"
+    local l; l=$(listener) || true
+    [ -n "$l" ] && echo "Port $PORT is used by another program: pid ${l%%$'\t'*} (${l##*$'\t'})"
     ls "$RUN"/exacompare_*.pid >/dev/null 2>&1 && { echo "Other instances:"; for f in "$RUN"/exacompare_*.pid; do
       p=$(basename "$f" .pid); p=${p#exacompare_}; kill -0 "$(cat "$f")" 2>/dev/null && echo "  port $p (pid $(cat "$f"))"; done; }
     return 3
