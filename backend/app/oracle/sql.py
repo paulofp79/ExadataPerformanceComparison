@@ -127,3 +127,27 @@ SELECT segment_name, segment_type, SUM(bytes) AS bytes, SUM(blocks) AS blocks
 SEGMENTS_DBA = _SEG.format(segs="dba_segments", own="owner = :o AND ")
 # Without DBA_SEGMENTS: only works when the connected user owns the table.
 SEGMENTS_USER = _SEG.format(segs="user_segments", own="USER = :o AND ")
+
+
+# ---- init parameters that change performance, by group, compared EF vs HD -----------------------
+PARAMETER_GROUPS: dict[str, tuple[str, ...]] = {
+    "Memory": ("sga_max_size", "sga_target", "memory_target", "memory_max_target", "db_cache_size",
+               "shared_pool_size", "large_pool_size", "inmemory_size", "pga_aggregate_target",
+               "pga_aggregate_limit", "use_large_pages", "db_big_table_cache_percent_target"),
+    "CPU and processes": ("cpu_count", "cpu_min_count", "resource_manager_plan", "processes", "sessions",
+                          "db_writer_processes", "dbwr_io_slaves", "session_cached_cursors", "open_cursors"),
+    "Parallel query": ("parallel_max_servers", "parallel_min_servers", "parallel_servers_target",
+                       "parallel_degree_policy", "parallel_degree_limit", "parallel_threads_per_cpu",
+                       "parallel_force_local", "parallel_min_time_threshold", "parallel_adaptive_multi_user"),
+    "Optimizer": ("optimizer_features_enable", "optimizer_mode", "optimizer_index_cost_adj",
+                  "optimizer_index_caching", "optimizer_adaptive_plans", "optimizer_adaptive_statistics",
+                  "optimizer_dynamic_sampling", "cursor_sharing", "result_cache_mode", "statistics_level",
+                  "compatible"),
+    "I/O and Exadata": ("db_block_size", "db_file_multiblock_read_count", "cell_offload_processing",
+                        "cell_offload_plan_display", "filesystemio_options", "disk_asynch_io",
+                        "db_keep_cache_size", "db_recycle_cache_size", "_serial_direct_read"),
+}
+PARAMETER_NAMES: tuple[str, ...] = tuple(n for g in PARAMETER_GROUPS.values() for n in g)
+# Constant names only (no user input), so a literal IN list is safe. Hidden parameters show only when set.
+PARAMETERS = ("SELECT name, value, display_value, isdefault FROM v$parameter WHERE name IN ("
+              + ", ".join(f"'{n}'" for n in PARAMETER_NAMES) + ") ORDER BY name")

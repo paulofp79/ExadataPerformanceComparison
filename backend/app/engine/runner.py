@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from ..db import Database
 from ..oracle.source import TARGETS, Bind, IterationSpec, SourceError, Target
 from ..redact import REDACTOR
-from . import sqltext, stats
+from . import params, sqltext, stats
 from .events import EventHub
 from .targets import TargetRegistry
 
@@ -97,6 +97,12 @@ class RunManager:
         if not self.targets.ready:
             raise SourceError("connect both EF and HD first")
         infos = {t: self.targets.info(t) for t in TARGETS}
+        recorded = {t: i.model_dump() for t, i in infos.items()}
+        for t in TARGETS:      # the init parameters at run time, for History and the Compare finding
+            try:
+                recorded[t]["parameters"] = params.snapshot(self.targets.get(t).parameters())
+            except Exception as exc:  # noqa: BLE001 - a missing grant must not stop the run
+                log.warning("could not read init parameters on %s: %s", t.upper(), exc)
         if req.flush_cache and not all(i.access.get("alter_system") for i in infos.values()):
             raise SourceError("buffer cache flush needs ALTER SYSTEM on both EF and HD")
         with self._lock:
@@ -105,8 +111,8 @@ class RunManager:
             if reason := self.busy():
                 raise RuntimeError(reason)
             qid = self.db.query_id(sqltext.sql_hash(req.sql), req.sql)
-            params = req.model_dump(exclude={"sql", "label"})
-            run_id = self.db.create_run(qid, params, {t: i.model_dump() for t, i in infos.items()},
+            run_params = req.model_dump(exclude={"sql", "label"})
+            run_id = self.db.create_run(qid, run_params, recorded,
                                         req.label, self.targets.demo)
             self._active = run_id
             self._cancel.clear()

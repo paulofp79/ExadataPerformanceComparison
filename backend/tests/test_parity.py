@@ -215,3 +215,19 @@ def test_probe_reports_v_cell_config_separately():
     assert any("V$CELL_CONFIG" in w for w in info.warnings)
     assert info.access_level == "full"          # the measurement itself does not need it
     assert DemoSource("ef").probe().access["v$cell_config"]
+
+
+def test_parameters_shape_matches():
+    from app.oracle.oracle_source import parameters_from
+    rows = [{"name": "cpu_count", "value": "48", "display_value": "48", "isdefault": "FALSE"},
+            {"name": "sga_max_size", "value": str(64 * 1024 ** 3), "display_value": "64G", "isdefault": "FALSE"},
+            {"name": "_serial_direct_read", "value": "always", "display_value": "always", "isdefault": "FALSE"}]
+    src = canned_oracle()
+    src._query = lambda sql, binds=None, action="query": rows if sql == Q.PARAMETERS else []
+    o, d = src.parameters(), DemoSource("ef").parameters()
+    assert [p.name for p in o] == ["sga_max_size", "cpu_count", "_serial_direct_read"]      # PARAMETER_NAMES order
+    assert o[0].display == "64G" and o[0].is_default is False
+    assert set(o[0].model_dump()) == set(d[0].model_dump())
+    names = [p.name for p in d]
+    assert names == [n for n in Q.PARAMETER_NAMES if n in names]
+    assert "FROM v$parameter" in Q.PARAMETERS and "'cpu_count'" in Q.PARAMETERS

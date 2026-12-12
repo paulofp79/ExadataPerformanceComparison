@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Bind, RunRequest, runsApi, Status } from "../api/client";
+import { Bind, RunRequest, runsApi, setupApi, Status } from "../api/client";
+import { examples, LEGACY_DEFAULT_SQL, testTable } from "../lib/testTable";
 
 const DRAFT_KEY = "exacompare.runDraft";
 const DEFAULT: RunRequest = {
-  sql: "SELECT COUNT(*) FROM exacmp.t_exacmp WHERE pad LIKE '%X%'",
+  sql: "",                       // filled from the test table (see testTable)
   binds: [],
   alter_session: [],
   iterations: 5,
@@ -20,7 +21,8 @@ const DEFAULT: RunRequest = {
 function loadDraft(): RunRequest {
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
-    return d ? { ...DEFAULT, ...d } : DEFAULT;
+    const r = d ? { ...DEFAULT, ...d } : DEFAULT;
+    return r.sql.trim() === LEGACY_DEFAULT_SQL ? { ...r, sql: "" } : r;
   } catch {
     return DEFAULT;
   }
@@ -31,6 +33,13 @@ export default function Run({ status }: { status: Status }) {
   const [req, setReq] = useState<RunRequest>(loadDraft);
   const [alter, setAlter] = useState(req.alter_session.join("\n"));
   const recent = useQuery({ queryKey: ["runs"], queryFn: runsApi.list });
+  const jobs = useQuery({ queryKey: ["setup-jobs"], queryFn: setupApi.jobs });
+  const table = testTable(jobs.data?.jobs, status);
+  const ex = examples(table);
+  useEffect(() => {
+    // no draft yet: start from a full scan of the test table in the right schema
+    if (!req.sql.trim() && !jobs.isPending) setReq((r) => (r.sql.trim() ? r : { ...r, sql: ex.scan }));
+  }, [jobs.isPending, ex.scan]);   // eslint-disable-line react-hooks/exhaustive-deps
   const canFlush = (["ef", "hd"] as const).every((t) => status.targets[t].info?.access.alter_system);
   const start = useMutation({
     mutationFn: (b: RunRequest) => runsApi.start(b),
@@ -57,7 +66,15 @@ export default function Run({ status }: { status: Status }) {
       </p>
       <form className="card run-form" onSubmit={submit}>
         <label>
-          SQL query (SELECT or WITH)
+          <span className="label-row">
+            SQL query (SELECT or WITH)
+            <span className="examples">
+              Examples on {table}:{" "}
+              <button type="button" className="link" onClick={() => setReq((r) => ({ ...r, sql: ex.scan, binds: [] }))}>full scan</button>
+              {" · "}
+              <button type="button" className="link" onClick={() => setReq((r) => ({ ...r, sql: ex.index, binds: [{ name: "b1", type: "number", value: "4242" }] }))}>index lookup</button>
+            </span>
+          </span>
           <textarea className="sql" rows={8} value={req.sql} onChange={(e) => set("sql", e.target.value)} spellCheck={false} required />
         </label>
 

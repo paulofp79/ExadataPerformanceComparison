@@ -90,3 +90,13 @@ def test_unreachable_host_is_a_clear_400(settings):
         r = c.post("/api/connections/ef/test", json={"dsn": "nohost.invalid:1521/svc", "user": "u", "password": "p"})
     assert r.status_code == 400
     assert "nohost.invalid" in r.json()["error"]
+
+
+def test_remember_off_is_not_saved(client):
+    body = {"dsn": "exa01-scan:1521/svc", "user": "soe", "password": "pw-123", "label": "EF prod"}
+    assert client.post("/api/connections/ef", json={**body, "remember": False}).status_code == 200
+    assert client.get("/api/connections/saved").json()["connections"] == []
+    assert client.post("/api/connections/ef", json=body).status_code == 200
+    saved = client.get("/api/connections/saved", params={"target": "ef"}).json()["connections"]
+    assert [(c["label"], c["username"]) for c in saved] == [("EF prod", "soe")]
+    assert "password" not in saved[0]

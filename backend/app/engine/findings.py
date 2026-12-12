@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .params import differences
+
 
 def _ms(v: float | None) -> str:
     if v is None:
@@ -30,7 +32,8 @@ def _ratio(a: float | None, b: float | None) -> float | None:
 
 
 def evaluate(a: dict[str, Any], b: dict[str, Any], name_a: str = "EF", name_b: str = "HD",
-             phv_a: list[int] | None = None, phv_b: list[int] | None = None) -> list[dict[str, str]]:
+             phv_a: list[int] | None = None, phv_b: list[int] | None = None,
+             params_a: dict[str, dict] | None = None, params_b: dict[str, dict] | None = None) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
 
     def add(sev: str, rule: str, title: str, detail: str) -> None:
@@ -57,6 +60,14 @@ def evaluate(a: dict[str, Any], b: dict[str, Any], name_a: str = "EF", name_b: s
         add("warn", "plan_differs", "The execution plans differ",
             f"Plan hash value {', '.join(map(str, phv_a))} on {name_a} vs {', '.join(map(str, phv_b))} on {name_b}. "
             "Differences below may come from the plan, not the storage.")
+    # init parameters recorded at run time
+    diffs = differences(params_a, params_b)
+    if diffs:
+        shown = "; ".join(f"{n} {x} vs {y}" for n, x, y in diffs[:6])
+        more = f" and {len(diffs) - 6} more" if len(diffs) > 6 else ""
+        add("warn", "params_differ", f"{len(diffs)} performance parameter{'s' if len(diffs) > 1 else ''} differ",
+            f"{name_a} vs {name_b}: {shown}{more}. Part of the difference may come from the configuration, "
+            "not the storage.")
     for nm, phv in ((name_a, phv_a), (name_b, phv_b)):
         if phv and len(phv) > 1:
             add("warn", "plan_changed", f"The plan changed between iterations on {nm}",

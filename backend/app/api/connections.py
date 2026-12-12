@@ -45,8 +45,9 @@ def connect(target: str, params: ConnectParams, request: Request):
     _stop_active_run(request)
     p = _clean(params)
     info = request.app.state.targets.connect(t, p)
-    request.app.state.db.save_connection(target=t, label=p.label, dsn=p.dsn, username=p.user, sysdba=p.sysdba,
-                                         config_dir=p.config_dir, wallet_location=p.config_dir)
+    if p.remember:
+        request.app.state.db.save_connection(target=t, label=p.label, dsn=p.dsn, username=p.user, sysdba=p.sysdba,
+                                             config_dir=p.config_dir, wallet_location=p.config_dir)
     return _info_json(info)
 
 
@@ -84,7 +85,7 @@ def open_demo(request: Request):
 def saved(request: Request, target: str | None = None):
     if target is not None:
         _target(target)
-    return {"connections": request.app.state.db.list_connections(target)}
+    return {"connections": request.app.state.db.list_connections(target, limit=30)}
 
 
 @router.delete("/connections/saved/{cid}", status_code=204)

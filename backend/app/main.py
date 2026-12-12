@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
-from .api import auth as auth_api, compare, connections, history, runs, setup, status
+from .api import auth as auth_api, compare, connections, history, parameters, runs, setup, status
 from .auth import AUTH_COOKIE, CSRF_HEADER, AuthStore
 from .config import FRONTEND_DIST, Settings, load_settings
 from .db import Database
@@ -122,6 +122,7 @@ def create_app(settings: Settings | None = None, source_factory: SourceFactory =
     app.include_router(compare.router)
     app.include_router(setup.router)
     app.include_router(history.router)
+    app.include_router(parameters.router)
     app.include_router(auth_api.router)
 
     @app.get("/{path:path}", include_in_schema=False)

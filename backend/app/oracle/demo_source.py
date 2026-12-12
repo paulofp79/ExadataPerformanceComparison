@@ -16,7 +16,8 @@ from ..engine import sqltext
 from ..engine.sqltext import sql_hash
 from .oracle_source import warnings_for
 from .sql import plan_format as sql_plan_format
-from .source import (ACCESS_CHECKS, CursorInfo, IterationRaw, IterationSpec, Segment, SegmentInfo, SourceError,
+from .source import (ACCESS_CHECKS, CursorInfo, IterationRaw, IterationSpec, Parameter, Segment, SegmentInfo,
+                     SourceError,
                      StatementCallback, Target, TargetInfo)
 
 
@@ -73,6 +74,9 @@ class DemoSource:
 
     def segment_info(self, owner: str, table: str) -> SegmentInfo:
         return _segment_info(self, owner, table)
+
+    def parameters(self) -> list[Parameter]:
+        return _parameters(self.target)
 
     def cancel(self) -> None:
         pass
@@ -331,3 +335,68 @@ def _segment_info(self: "DemoSource", owner: str, table: str) -> SegmentInfo:
         compress_for=None if comp == "NOCOMPRESS" else comp, cell_flash_cache=t["flash"], segments=segs,
         total_bytes=sum(x.bytes for x in segs), total_blocks=sum(x.blocks for x in segs), table_blocks=blocks)
 
+
+
+# ---------------------------------------------------------------------------------------------------
+# Init parameters: mostly alike, with a few realistic differences so the comparison has something to show
+# ---------------------------------------------------------------------------------------------------
+_G = 1024 ** 3
+# name: (EF, HD); a value is (VALUE, DISPLAY_VALUE, isdefault) or None when not set / not shown
+_PARAMS: dict[str, tuple] = {
+    "sga_max_size": ((str(64 * _G), "64G", False), (str(60 * _G), "60G", False)),
+    "sga_target": ((str(64 * _G), "64G", False), (str(60 * _G), "60G", False)),
+    "memory_target": (("0", "0", True), ("0", "0", True)),
+    "memory_max_target": (("0", "0", True), ("0", "0", True)),
+    "db_cache_size": (("0", "0", True), (str(8 * _G), "8G", False)),
+    "shared_pool_size": (("0", "0", True), ("0", "0", True)),
+    "large_pool_size": (("0", "0", True), ("0", "0", True)),
+    "inmemory_size": (("0", "0", True), ("0", "0", True)),
+    "pga_aggregate_target": ((str(16 * _G), "16G", False), (str(16 * _G), "16G", False)),
+    "pga_aggregate_limit": ((str(32 * _G), "32G", False), (str(32 * _G), "32G", False)),
+    "use_large_pages": (("ONLY", "ONLY", False), ("ONLY", "ONLY", False)),
+    "db_big_table_cache_percent_target": (("0", "0", True), ("0", "0", True)),
+    "cpu_count": (("48", "48", False), ("48", "48", False)),
+    "cpu_min_count": (("48", "48", True), ("48", "48", True)),
+    "resource_manager_plan": (("", "", True), ("DEFAULT_PLAN", "DEFAULT_PLAN", False)),
+    "processes": (("2000", "2000", False), ("2000", "2000", False)),
+    "sessions": (("3024", "3024", True), ("3024", "3024", True)),
+    "db_writer_processes": (("8", "8", True), ("4", "4", False)),
+    "dbwr_io_slaves": (("0", "0", True), ("0", "0", True)),
+    "session_cached_cursors": (("50", "50", True), ("50", "50", True)),
+    "open_cursors": (("1000", "1000", False), ("1000", "1000", False)),
+    "parallel_max_servers": (("480", "480", True), ("240", "240", False)),
+    "parallel_min_servers": (("96", "96", True), ("96", "96", True)),
+    "parallel_servers_target": (("192", "192", True), ("192", "192", True)),
+    "parallel_degree_policy": (("MANUAL", "MANUAL", True), ("MANUAL", "MANUAL", True)),
+    "parallel_degree_limit": (("CPU", "CPU", True), ("CPU", "CPU", True)),
+    "parallel_threads_per_cpu": (("1", "1", True), ("1", "1", True)),
+    "parallel_force_local": (("FALSE", "FALSE", True), ("FALSE", "FALSE", True)),
+    "parallel_min_time_threshold": (("AUTO", "AUTO", True), ("AUTO", "AUTO", True)),
+    "parallel_adaptive_multi_user": (("FALSE", "FALSE", True), ("FALSE", "FALSE", True)),
+    "optimizer_features_enable": (("19.1.0", "19.1.0", True), ("19.1.0", "19.1.0", True)),
+    "optimizer_mode": (("ALL_ROWS", "ALL_ROWS", True), ("ALL_ROWS", "ALL_ROWS", True)),
+    "optimizer_index_cost_adj": (("100", "100", True), ("100", "100", True)),
+    "optimizer_index_caching": (("0", "0", True), ("0", "0", True)),
+    "optimizer_adaptive_plans": (("TRUE", "TRUE", True), ("TRUE", "TRUE", True)),
+    "optimizer_adaptive_statistics": (("FALSE", "FALSE", True), ("FALSE", "FALSE", True)),
+    "optimizer_dynamic_sampling": (("2", "2", True), ("2", "2", True)),
+    "cursor_sharing": (("EXACT", "EXACT", True), ("EXACT", "EXACT", True)),
+    "result_cache_mode": (("MANUAL", "MANUAL", True), ("MANUAL", "MANUAL", True)),
+    "statistics_level": (("ALL", "ALL", False), ("ALL", "ALL", False)),
+    "compatible": (("19.0.0", "19.0.0", False), ("19.0.0", "19.0.0", False)),
+    "db_block_size": (("8192", "8192", False), ("8192", "8192", False)),
+    "db_file_multiblock_read_count": (("128", "128", True), ("128", "128", True)),
+    "cell_offload_processing": (("TRUE", "TRUE", True), ("TRUE", "TRUE", True)),
+    "cell_offload_plan_display": (("AUTO", "AUTO", True), ("AUTO", "AUTO", True)),
+    "filesystemio_options": (("setall", "setall", False), ("setall", "setall", False)),
+    "disk_asynch_io": (("TRUE", "TRUE", True), ("TRUE", "TRUE", True)),
+    "db_keep_cache_size": (("0", "0", True), ("0", "0", True)),
+    "db_recycle_cache_size": (("0", "0", True), ("0", "0", True)),
+}
+
+
+def _parameters(target: Target) -> list[Parameter]:
+    i = 0 if target == "ef" else 1
+    from .sql import PARAMETER_NAMES
+    return [Parameter(name=n, value=_PARAMS[n][i][0], display=_PARAMS[n][i][1], is_default=_PARAMS[n][i][2])
+            for n in PARAMETER_NAMES if n in _PARAMS and _PARAMS[n][i] is not None]
