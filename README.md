@@ -47,6 +47,10 @@ bash exacompare.sh start 8050 --demo
 bash exacompare.sh status | stop | restart | log  [port]
 ```
 
+`status`, `stop` and `start` look at the process that really listens on the port (from `/proc`), not only at the PID
+file in `run/`: an ExaCompare started some other way (or whose PID file was lost) is found and can be stopped, and when
+another program holds the port, its pid and command are shown. The script never stops a program that is not ExaCompare.
+
 or in the foreground: `cd backend && ../.venv/bin/python -m app --open`, or `make sim` for demo data.
 
 The browser opens the **login page** with one card per system:

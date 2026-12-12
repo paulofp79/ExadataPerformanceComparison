@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api")
 
 @router.get("/health")
 def health():
-    return {"ok": True, "version": __version__}
+    return {"ok": True, "app": "exacompare", "version": __version__}
 
 
 @router.get("/status")
