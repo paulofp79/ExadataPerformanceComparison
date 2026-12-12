@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+var/
+run/
+node_modules/
+/dist/
+*.egg-info/
+*.tsbuildinfo
+build/

@@ -1,0 +1,40 @@
+{
+  "_comment": "Hand-built per-side medians (kind -> name -> value) for three classic cases. Expected output in compare_expected.json.",
+  "cases": {
+    "index_latency": {
+      "a": {"elapsed": [820, 840, 860], "phv": [111],
+            "values": {"stat": {"consistent gets": 30900, "physical reads": 3300, "physical read total IO requests": 3300,
+                                "cell flash cache read hits": 3280, "physical read total bytes": 27033600},
+                       "time": {"DB time": 790000, "DB CPU": 50000},
+                       "event_waits": {"cell single block physical read": 3300, "SQL*Net message from client": 22},
+                       "event_us": {"cell single block physical read": 726000, "SQL*Net message from client": 2600}}},
+      "b": {"elapsed": [18500, 19100, 19800], "phv": [111],
+            "values": {"stat": {"consistent gets": 30900, "physical reads": 3310, "physical read total IO requests": 3310,
+                                "cell flash cache read hits": 530, "physical read total bytes": 27115520},
+                       "time": {"DB time": 19050000, "DB CPU": 48000},
+                       "event_waits": {"cell single block physical read": 3310, "SQL*Net message from client": 22},
+                       "event_us": {"cell single block physical read": 18998000, "SQL*Net message from client": 2700}}}
+    },
+    "no_smart_scan_on_hd": {
+      "a": {"elapsed": [1100, 1150, 1120], "phv": [222],
+            "values": {"stat": {"consistent gets": 1216600, "physical reads": 1216600, "physical read total IO requests": 9500,
+                                "cell physical IO bytes eligible for predicate offload": 9966403584,
+                                "cell physical IO interconnect bytes returned by smart scan": 496186953,
+                                "cell physical IO bytes saved by storage index": 2147483648,
+                                "physical read total bytes": 9966403584, "cell flash cache read hits": 9450},
+                       "time": {"DB time": 1090000, "DB CPU": 620000},
+                       "event_waits": {"cell smart table scan": 280}, "event_us": {"cell smart table scan": 470000}}},
+      "b": {"elapsed": [7400, 8900, 7900], "phv": [222],
+            "values": {"stat": {"consistent gets": 1216600, "physical reads": 1216600, "physical read total IO requests": 9600,
+                                "physical read total bytes": 9966403584, "cell flash cache read hits": 3000},
+                       "time": {"DB time": 7880000, "DB CPU": 1900000},
+                       "event_waits": {"cell multiblock physical read": 9600}, "event_us": {"cell multiblock physical read": 5980000}}}
+    },
+    "plan_differs": {
+      "a": {"elapsed": [500, 510, 505], "phv": [333],
+            "values": {"stat": {"consistent gets": 100000}, "time": {"DB time": 500000, "DB CPU": 480000}}},
+      "b": {"elapsed": [900, 905, 910], "phv": [444],
+            "values": {"stat": {"consistent gets": 250000}, "time": {"DB time": 900000, "DB CPU": 860000}}}
+    }
+  }
+}

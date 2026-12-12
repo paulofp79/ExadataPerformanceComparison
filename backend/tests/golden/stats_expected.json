@@ -1,0 +1,63 @@
+{
+ "aggregate": {
+  "event_us": {},
+  "event_waits": {},
+  "stat": {
+   "consistent gets": {
+    "max": 50010,
+    "mean": 37500.0,
+    "median": 49995.0,
+    "min": 0.0,
+    "n": 4,
+    "spread_pct": 100.03000300030003
+   }
+  },
+  "time": {
+   "DB time": {
+    "max": 3100000,
+    "mean": 2950000.0,
+    "median": 2950000.0,
+    "min": 2800000,
+    "n": 4,
+    "spread_pct": 10.16949152542373
+   }
+  }
+ },
+ "calibration": {
+  "event_us": {
+   "SQL*Net message from client": 120.0
+  },
+  "event_waits": {
+   "SQL*Net message from client": 2.0
+  },
+  "stat": {
+   "consistent gets": 6.0,
+   "user calls": 3.0
+  },
+  "time": {
+   "DB CPU": 500.0,
+   "DB time": 700.0
+  }
+ },
+ "measured": {
+  "event_us": {
+   "SQL*Net message from client": 420.0,
+   "cell smart table scan": 2510000.0
+  },
+  "event_waits": {
+   "SQL*Net message from client": 2.0,
+   "cell smart table scan": 412.0
+  },
+  "stat": {
+   "CPU used by this session": 32.0,
+   "cell physical IO bytes eligible for predicate offload": 409600000.0,
+   "consistent gets": 50000.0,
+   "physical reads": 48000.0,
+   "user calls": 4.0
+  },
+  "time": {
+   "DB CPU": 320000.0,
+   "DB time": 2900000.0
+  }
+ }
+}
