@@ -16,7 +16,7 @@ import oracledb
 from ..engine import sqltext
 from . import sql as Q
 from .source import (ACCESS_CHECKS, ConnectParams, CursorInfo, IterationRaw, IterationSpec, Segment, SegmentInfo,
-                     SourceError, StatementCallback, Target, TargetInfo)
+                     Parameter, SourceError, StatementCallback, Target, TargetInfo)
 
 log = logging.getLogger("exacompare.oracle")
 
@@ -259,6 +259,10 @@ class OracleSource:
             segs = self._query(Q.SEGMENTS_USER, binds, action="segments")
         return segment_info_from(owner, table, t[0] if t else None, segs)
 
+    def parameters(self) -> list[Parameter]:
+        rows = self._query(Q.PARAMETERS, action="parameters")
+        return parameters_from(rows)
+
     def cancel(self) -> None:
         conn = getattr(self, "_current", None)
         if conn is not None:
@@ -296,3 +300,11 @@ def segment_info_from(owner: str, table: str, t: dict | None, segs: list[dict]) 
         compress_for=t["compress_for"] if t else None, cell_flash_cache=t["cell_flash_cache"] if t else None,
         segments=seg, total_bytes=sum(x.bytes for x in seg), total_blocks=sum(x.blocks for x in seg),
         table_blocks=sum(x.blocks for x in seg if x.type.startswith("TABLE")))
+
+
+def parameters_from(rows: list[dict]) -> list[Parameter]:
+    """V$PARAMETER rows to Parameter, in PARAMETER_NAMES order. On RAC this is the connected instance."""
+    by = {r["name"]: r for r in rows}
+    return [Parameter(name=n, value=by[n]["value"], display=by[n]["display_value"] or by[n]["value"],
+                      is_default=str(by[n]["isdefault"]).upper() == "TRUE")
+            for n in Q.PARAMETER_NAMES if n in by]

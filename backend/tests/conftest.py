@@ -46,6 +46,11 @@ class FakeOracleSource:
     def segment_info(self, owner, table):
         return self._demo.segment_info(owner, table)
 
+    def parameters(self):
+        if self.params.user == "noparams":
+            raise oracledb.DatabaseError(f"ORA-00942: table or view does not exist ({self.params.password})")
+        return self._demo.parameters()
+
     def cancel(self) -> None:
         pass
 

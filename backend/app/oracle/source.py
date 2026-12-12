@@ -31,6 +31,7 @@ class ConnectParams(BaseModel):
     config_dir: str | None = Field(default=None, max_length=1024)        # wallet / TNS_ADMIN folder
     wallet_password: str | None = Field(default=None, max_length=1024, repr=False)
     label: str | None = Field(default=None, max_length=80)
+    remember: bool = True              # save it (never the password) under Saved connections
 
 
 class TargetInfo(BaseModel):
@@ -71,6 +72,8 @@ class Source(Protocol):
     def run_script(self, statements: list[str], on_statement: "StatementCallback") -> None: ...
 
     def segment_info(self, owner: str, table: str) -> "SegmentInfo": ...
+
+    def parameters(self) -> list["Parameter"]: ...
 
     def cancel(self) -> None: ...
 
@@ -153,3 +156,13 @@ class SegmentInfo(BaseModel):
 
 # on_statement(index, phase 'started' | 'done', elapsed_ms, rowcount) -> False to stop
 StatementCallback = Callable[..., bool]
+
+
+# ---------------------------------------------------------------------------------------------------
+# Init parameters (compared EF vs HD after connecting, and recorded with every run)
+# ---------------------------------------------------------------------------------------------------
+class Parameter(BaseModel):
+    name: str
+    value: str | None = None           # V$PARAMETER.VALUE (bytes for sizes)
+    display: str | None = None         # V$PARAMETER.DISPLAY_VALUE (e.g. 64G)
+    is_default: bool = True

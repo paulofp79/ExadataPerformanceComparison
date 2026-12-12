@@ -88,6 +88,7 @@ export interface ConnectBody {
   sysdba: boolean;
   config_dir?: string | null;
   label?: string | null;
+  remember?: boolean;
 }
 
 export interface SavedConnection {
@@ -240,6 +241,35 @@ export const historyApi = {
   nameQuery: (id: number, name: string) => request<{ id: number; name: string | null }>("PATCH", `/api/queries/${id}`, { name }),
   csvUrl: (id: number) => `/api/runs/${id}/export.csv`,
   zipUrl: (ids: number[]) => `/api/export.zip?ids=${ids.join(",")}`,
+};
+
+export interface ParamValue {
+  value: string | null;
+  display: string | null;
+  is_default: boolean;
+}
+
+export type ParamStatus = "same" | "close" | "differs" | "missing";
+
+export interface ParamRow {
+  name: string;
+  group: string;
+  note: string;
+  ef: ParamValue | null;
+  hd: ParamValue | null;
+  status: ParamStatus;
+}
+
+export interface ParamComparison {
+  rows: ParamRow[];
+  counts: Record<ParamStatus, number>;
+  groups: string[];
+  errors: Partial<Record<Target, string>>;
+  instances: Record<Target, string | null>;
+}
+
+export const paramsApi = {
+  get: () => request<ParamComparison>("GET", "/api/parameters"),
 };
 
 export interface AuthState {

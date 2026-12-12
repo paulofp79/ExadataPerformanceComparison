@@ -5,7 +5,7 @@ import { withoutCredentials } from "../lib/format";
 import { SIDE_LONG } from "../lib/theme";
 import TargetDetails from "./TargetDetails";
 
-const EMPTY: ConnectBody = { dsn: "", user: "", password: "", sysdba: false, config_dir: "", label: "" };
+const EMPTY: ConnectBody = { dsn: "", user: "", password: "", sysdba: false, config_dir: "", label: "", remember: true };
 
 export default function TargetCard({ target, connected }: { target: Target; connected: TargetInfo | null }) {
   const qc = useQueryClient();
@@ -36,7 +36,7 @@ export default function TargetCard({ target, connected }: { target: Target; conn
   });
 
   const pick = (c: SavedConnection) => {
-    setForm({ dsn: c.dsn, user: c.username, password: "", sysdba: c.sysdba, config_dir: c.config_dir ?? "", label: c.label ?? "" });
+    setForm({ dsn: c.dsn, user: c.username, password: "", sysdba: c.sysdba, config_dir: c.config_dir ?? "", label: c.label ?? "", remember: true });
     if (c.config_dir) setShowAdvanced(true);
     setTested(null);
     document.getElementById(`${target}-password`)?.focus();
@@ -68,21 +68,29 @@ export default function TargetCard({ target, connected }: { target: Target; conn
         </>
       ) : (
         <form onSubmit={submit} autoComplete="off">
-          {(saved.data?.connections.length ?? 0) > 0 && (
-            <div className="chips" aria-label="Recent connections">
-              {saved.data!.connections.map((c) => (
-                <span key={c.id} className="chip">
-                  <button type="button" onClick={() => pick(c)} title={`${c.username}@${c.dsn}`}>
-                    {c.label || `${c.username}@${c.dsn}`}
-                    {c.sysdba ? " · SYSDBA" : ""}
-                  </button>
-                  <button type="button" className="x" aria-label="Forget" onClick={() => forget.mutate(c.id)}>
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
+          <div className="saved">
+            <div className="saved-head">Saved connections</div>
+            {(saved.data?.connections.length ?? 0) === 0 ? (
+              <p className="muted small">None yet. Each connection you make is saved here, without its password.</p>
+            ) : (
+              <ul className="saved-list" aria-label="Saved connections">
+                {saved.data!.connections.map((c) => (
+                  <li key={c.id} className={form.dsn === c.dsn && form.user === c.username ? "picked" : ""}>
+                    <button type="button" className="saved-pick" onClick={() => pick(c)} title="Fill in this connection; then type the password">
+                      <span className="saved-name">{c.label || c.dsn}</span>
+                      <span className="saved-who">
+                        {c.username}@{c.dsn}{c.sysdba ? " · SYSDBA" : ""}{c.config_dir ? " · wallet" : ""}
+                      </span>
+                      <span className="saved-when">{new Date(c.last_used).toLocaleDateString()}</span>
+                    </button>
+                    <button type="button" className="x" aria-label={`Forget ${c.label || c.dsn}`} title="Forget this connection" onClick={() => forget.mutate(c.id)}>
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <label>
             Connect string
             <input
@@ -112,10 +120,14 @@ export default function TargetCard({ target, connected }: { target: Target; conn
               </select>
             </label>
             <label>
-              Label (optional)
+              Name (optional)
               <input value={form.label ?? ""} onChange={set("label")} placeholder={`e.g. ${target.toUpperCase()} prod`} />
             </label>
           </div>
+          <label className="check">
+            <input type="checkbox" checked={form.remember !== false} onChange={(e) => setForm((f) => ({ ...f, remember: e.target.checked }))} />
+            Save this connection (never the password)
+          </label>
           <button type="button" className="link" onClick={() => setShowAdvanced((v) => !v)}>
             {showAdvanced ? "Hide" : "Show"} wallet / TNS_ADMIN
           </button>

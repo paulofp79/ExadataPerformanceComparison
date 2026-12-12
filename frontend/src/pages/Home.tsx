@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { Status, TARGETS } from "../api/client";
+import ParamTable from "../components/ParamTable";
 import TargetDetails from "../components/TargetDetails";
 import { SIDE_LONG } from "../lib/theme";
 
@@ -27,6 +28,7 @@ export default function Home({ status }: { status: Status }) {
           );
         })}
       </div>
+      <ParamTable />
     </section>
   );
 }

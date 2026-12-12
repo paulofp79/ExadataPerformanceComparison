@@ -128,7 +128,8 @@ def compare_sides(a: dict, b: dict) -> dict[str, Any]:
                         "b": [float(ev_b[e]["median"]) / 1000.0 if e in ev_b else 0.0 for e in events[:8]]},
         "plan_hash_values": {"a": phv_a, "b": phv_b},
         "plan_hash_differs": bool(phv_a and phv_b and set(phv_a) != set(phv_b)) or len(phv_a) > 1 or len(phv_b) > 1,
-        "findings": findings.evaluate(ma, mb, a["name"], b["name"], phv_a, phv_b),
+        "findings": findings.evaluate(ma, mb, a["name"], b["name"], phv_a, phv_b,
+                                      (a.get("info") or {}).get("parameters"), (b.get("info") or {}).get("parameters")),
     }
 
 
