@@ -91,7 +91,10 @@ probe() {   # probe <scheme> <path>: print the body; HTTPS uses a self-signed ce
   "$PY" -c "
 import ssl, sys, urllib.error, urllib.request
 try:
-    r = urllib.request.urlopen('$1://127.0.0.1:${PORT}$2', timeout=3, context=ssl._create_unverified_context())
+    # never through http_proxy/https_proxy: this is our own server on 127.0.0.1
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                         urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+    r = opener.open('$1://127.0.0.1:${PORT}$2', timeout=3)
 except urllib.error.HTTPError as e:   # e.g. 401 when login is on: the server answers, print its body
     sys.stdout.write(e.read().decode()); sys.exit(0 if '$2' != '/api/health' else 1)
 sys.stdout.write(r.read().decode())" 2>/dev/null
@@ -128,8 +131,10 @@ start() {
   echo "=== $(date '+%Y-%m-%d %H:%M:%S') start: python -m app --host $HOST --port $PORT ${EXTRA[*]:-}" >> "$LOG"
   # Database passwords are never passed here: log in from the browser (or use --demo)
   rm -f "$PIDFILE"
-  ( cd "$DIR/backend" && nohup "$PY" -m app --host "$HOST" --port "$PORT" --pidfile "$PIDFILE" "${EXTRA[@]}" \
-      >> "$LOG" 2>&1 < /dev/null & ) 2>/dev/null
+  # exec: the background subshell becomes the server, so nothing else keeps the caller's terminal or pipe open
+  ( cd "$DIR/backend" || exit 1
+    exec nohup "$PY" -m app --host "$HOST" --port "$PORT" --pidfile "$PIDFILE" "${EXTRA[@]}" >> "$LOG" 2>&1 < /dev/null
+  ) > /dev/null 2>&1 &
   for _ in $(seq 1 30); do
     running && http_ok && break
     sleep 0.5
@@ -143,8 +148,10 @@ start() {
     fi
     echo "Log : $LOG"
   else
-    echo "ERROR: ExaCompare did not start - last lines of $LOG:"
+    echo "ERROR: ExaCompare did not answer on port $PORT within 15 s - last lines of $LOG:"
     tail -15 "$LOG"
+    # do not leave a half-started server behind without its PID file
+    if [ -f "$PIDFILE" ] && alive "$(cat "$PIDFILE")"; then kill -TERM "$(cat "$PIDFILE")" 2>/dev/null; echo "(stopped pid $(cat "$PIDFILE"))"; fi
     rm -f "$PIDFILE"
     exit 1
   fi

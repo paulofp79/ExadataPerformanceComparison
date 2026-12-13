@@ -60,3 +60,20 @@ def test_exacompare_without_pid_file_is_found_and_stopped(tmp_path):
         if app.poll() is None:
             app.kill()
         (ROOT / "run" / f"exacompare_{port}.log").unlink(missing_ok=True)
+
+
+def test_start_ignores_http_proxy(tmp_path):
+    """A proxy in the environment must not hide our own server on 127.0.0.1 (start used to report a failure and
+    leave the server running without its PID file)."""
+    port = free_port()
+    env = {k: v for k, v in os.environ.items() if k.lower() != "no_proxy"}
+    env |= {"EXACOMPARE_DB": str(tmp_path / "x.db"), "http_proxy": "http://proxy.invalid:3128",
+            "https_proxy": "http://proxy.invalid:3128", "HTTP_PROXY": "http://proxy.invalid:3128"}
+    try:
+        r = sh("start", str(port), "--demo", env=env)
+        assert r.returncode == 0 and "started" in r.stdout, r.stdout
+        st = sh("status", str(port), env=env)
+        assert "answering on http://127.0.0.1" in st.stdout and "PID file was missing" not in st.stdout
+    finally:
+        assert "stopped" in sh("stop", str(port), env=env).stdout
+        (ROOT / "run" / f"exacompare_{port}.log").unlink(missing_ok=True)
